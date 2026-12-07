@@ -2,34 +2,17 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   Mail,
-  Lock,
   Smartphone,
   User as UserIcon,
-  BookOpen,
   ArrowRight,
-  ShieldCheck,
   CheckCircle2,
   AlertCircle,
-  Eye,
-  EyeOff,
-  Sparkles,
-  KeyRound,
   RefreshCw,
-  Edit3,
-  Menu,
-  Check,
-  Key,
-  ChevronLeft
+  Edit3
 } from 'lucide-react';
 import {
-  registerUserWithCredentials,
-  loginUserWithCredentials,
-  loginOrRegisterWithPhoneOtp,
-  loginUserWithPhoneOtp,
-  registerUserWithPhoneOtp,
-  isPhoneRegistered,
-  setActiveUser,
-  ADMIN_USER
+  registerUserToBackendApi,
+  loginUserToBackendApi
 } from '../utils/storage';
 import { sendOtpApi, verifyOtpApi } from '../utils/authApi';
 import { validateRealEmail } from '../utils/emailValidator';
@@ -52,24 +35,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   initialMode = 'login',
   lang = 'hi'
 }) => {
+  const isHi = lang !== 'en';
+  // Modal Mode: 'login' | 'register' (Pure OTP Flow)
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
-  const [authMethod, setAuthMethod] = useState<'otp' | 'password'>('otp');
 
-  // Registration & User details (Course selection removed as requested)
+  // Form Fields
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [password, setPassword] = useState('');
-
-  // Password Login Fields
-  const [loginId, setLoginId] = useState('');
-  const [loginPassword, setLoginPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
 
   // OTP State
   const [otpStep, setOtpStep] = useState<'phone' | 'verify'>('phone');
   const [otpDigits, setOtpDigits] = useState(['', '', '', '', '', '']);
   const [isSimulated, setIsSimulated] = useState<boolean>(false);
+  const [wakitBalanceEmpty, setWakitBalanceEmpty] = useState<boolean>(false);
   const [countdown, setCountdown] = useState<number>(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,10 +56,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   const otpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
-  // Strict Language Error Localizer (Guarantees English when lang is not 'hi')
+  // Strict Language Error Localizer
   const localizeErrorMessage = (err: string | null | undefined): string => {
     if (!err) return '';
-    const isHi = lang === 'hi';
+    const isHi = lang !== 'en';
     const lower = err.toLowerCase();
 
     if (!isHi) {
@@ -115,16 +94,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       if (lower.includes('ईमेल') || lower.includes('email')) {
         return 'Please enter a valid email address.';
       }
-      // If error contains Devanagari Hindi characters, fallback cleanly to English
       if (/[\u0900-\u097F]/.test(err)) {
-        return 'Invalid or incorrect OTP entered. Please enter the valid OTP sent to your phone.';
+        return 'Invalid credentials. Please verify your details.';
       }
       return err;
     }
 
-    // When language is Hindi
     if (lower.includes('invalid') && lower.includes('otp')) {
-      return 'अमान्य या गलत ओटीपी दर्ज किया गया है। कृपया अपने मोबाइल पर आया सही ओटीपी दर्ज करें।';
+      return 'अमान्य या गलत ओटीपी दर्ज किया गया है। कृपया सही ओटीपी दर्ज करें।';
     }
     if (lower.includes('expired')) {
       return 'ओटीपी की समय सीमा समाप्त हो गई है। कृपया पुनः ओटीपी मंगाएं।';
@@ -132,15 +109,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     return err;
   };
 
-  // Reset and sync mode whenever initialMode or isOpen changes
+  // Reset state when modal opens or initialMode changes
   useEffect(() => {
     if (isOpen) {
       setMode(initialMode);
-      setAuthMethod('otp');
       setOtpStep('phone');
       setOtpDigits(['', '', '', '', '', '']);
       setError(null);
       setSuccessMsg(null);
+      setWakitBalanceEmpty(false);
       setCountdown(0);
     }
   }, [isOpen, initialMode]);
@@ -160,10 +137,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   if (!isOpen) return null;
 
-  // Clean phone number helper
   const cleanP = phone.replace(/\D/g, '').slice(-10);
 
-  // Handle Send OTP
+  // 1. Send OTP Handler (WhatsApp / SMS)
   const handleSendOtp = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setError(null);
@@ -171,49 +147,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
     if (cleanP.length !== 10) {
       setError(
-        lang === 'hi'
+        isHi
           ? 'कृपया सही 10-अंकों का मोबाइल नंबर दर्ज करें।'
           : 'Please enter a valid 10-digit mobile number.'
       );
       return;
     }
 
-    // STRICT CHECK: Unregistered numbers CANNOT log in!
-    if (mode === 'login') {
-      const isRegistered = isPhoneRegistered(cleanP);
-      if (!isRegistered) {
-        setError(
-          lang === 'hi'
-            ? 'यह मोबाइल नंबर रजिस्टर नहीं है! कृपया पहले नया खाता बनाएं।'
-            : 'This mobile number is not registered! Please create an account first.'
-        );
-        return;
-      }
-    }
-
+    // In register mode, ensure required fields are valid before sending OTP
     if (mode === 'register') {
-      const isRegistered = isPhoneRegistered(cleanP);
-      if (isRegistered) {
-        setError(
-          lang === 'hi'
-            ? 'यह मोबाइल नंबर पहले से रजिस्टर्ड है! कृपया सीधे लॉगिन करें।'
-            : 'This number is already registered! Please switch to Login tab.'
-        );
-        return;
-      }
       if (!name.trim()) {
-        setError(
-          lang === 'hi' ? 'कृपया अपना पूरा नाम दर्ज करें।' : 'Please enter your full name.'
-        );
+        setError(isHi ? 'कृपया अपना पूरा नाम दर्ज करें।' : 'Please enter your full name.');
         return;
       }
       const emailCheck = validateRealEmail(email, lang);
       if (!emailCheck.isValid) {
         setError(
           emailCheck.error ||
-            (lang === 'hi'
-              ? 'कृपया एक वैध ईमेल आईडी दर्ज करें।'
-              : 'Please enter a valid email address.')
+            (isHi ? 'कृपया एक वैध ईमेल आईडी दर्ज करें।' : 'Please enter a valid email address.')
         );
         return;
       }
@@ -221,21 +172,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
     setIsSubmitting(true);
     try {
-      const res = await sendOtpApi(cleanP, mode, lang, email.trim());
+      const res = await sendOtpApi(cleanP, mode, lang, mode === 'register' ? email.trim() : undefined);
       setIsSubmitting(false);
 
       if (res.success) {
         setOtpStep('verify');
-        setCountdown(60); // 60 seconds resend countdown
+        setCountdown(60);
         setOtpDigits(['', '', '', '', '', '']);
-
         setIsSimulated(Boolean(res.isSimulated));
+        setWakitBalanceEmpty(Boolean(res.wakitBalanceEmpty));
 
-        const cleanNotice = (res.message && !res.message.includes('असली') && !res.message.toLowerCase().includes('asli'))
-          ? res.message
-          : (lang === 'hi' ? `आपके नंबर (+91 ${cleanP}) पर ओटीपी भेजा गया है` : `OTP sent to your number (+91 ${cleanP})`);
+        const cleanNotice =
+          res.message && !res.message.includes('असली') && !res.message.toLowerCase().includes('asli')
+            ? res.message
+            : isHi
+            ? `आपके WhatsApp नंबर (+91 ${cleanP}) पर ओटीपी भेजा गया है`
+            : `OTP sent to your WhatsApp number (+91 ${cleanP})`;
         setSuccessMsg(cleanNotice);
-        // Focus first OTP input
         setTimeout(() => {
           otpInputRefs.current[0]?.focus();
         }, 150);
@@ -244,16 +197,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           localizeErrorMessage(
             res.error ||
               res.message ||
-              (lang === 'hi' ? 'OTP भेजने में विफल। पुनः प्रयास करें।' : 'Failed to send OTP. Please try again.')
+              (isHi ? 'OTP भेजने में विफल। पुनः प्रयास करें।' : 'Failed to send OTP. Please try again.')
           )
         );
       }
     } catch (err: any) {
       setIsSubmitting(false);
       setError(
-        localizeErrorMessage(
-          err.message || (lang === 'hi' ? 'OTP भेजने में त्रुटि हुई।' : 'Error sending OTP.')
-        )
+        localizeErrorMessage(err.message || (isHi ? 'OTP भेजने में त्रुटि हुई।' : 'Error sending OTP.'))
       );
     }
   };
@@ -261,7 +212,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   // Handle OTP digit change
   const handleOtpChange = (index: number, value: string) => {
     if (value.length > 1) {
-      // User pasted full OTP
       const pasted = value.replace(/\D/g, '').slice(0, 6);
       if (pasted.length > 0) {
         const nextDigits = [...otpDigits];
@@ -280,7 +230,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     nextDigits[index] = digit;
     setOtpDigits(nextDigits);
 
-    // Auto focus next input
     if (digit && index < 5) {
       otpInputRefs.current[index + 1]?.focus();
     }
@@ -293,7 +242,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
-  // Handle Verify OTP & Login/Register
+  // 2. Handle Verify OTP (Login or Register)
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -302,9 +251,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     const fullOtp = otpDigits.join('').trim();
     if (fullOtp.length < 4 || fullOtp.length > 6) {
       setError(
-        lang === 'hi'
-          ? 'कृपया मोबाइल पर आया पूरा 6-अंकों का ओटीपी दर्ज करें।'
-          : 'Please enter the complete OTP sent to your phone.'
+        isHi
+          ? 'कृपया WhatsApp पर आया 6-अंकों का ओटीपी दर्ज करें।'
+          : 'Please enter the complete 6-digit OTP sent to your WhatsApp.'
       );
       return;
     }
@@ -318,59 +267,58 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           localizeErrorMessage(
             verifyRes.error ||
               verifyRes.message ||
-              (lang === 'hi' ? 'अमान्य ओटीपी दर्ज किया गया है।' : 'Invalid OTP entered.')
+              (isHi ? 'अमान्य या गलत ओटीपी दर्ज किया गया है।' : 'Invalid OTP entered.')
           )
         );
         return;
       }
 
-      // If Login mode, only login existing user!
       if (mode === 'login') {
-        const authRes = loginUserWithPhoneOtp(cleanP);
+        const authRes = await loginUserToBackendApi(cleanP);
         setIsSubmitting(false);
 
         if (authRes.success && authRes.user) {
           setSuccessMsg(
-            lang === 'hi'
+            isHi
               ? `ओटीपी सत्यापित! स्वागत है, ${authRes.user.name}! 🎉`
               : `OTP Verified! Welcome, ${authRes.user.name}! 🎉`
           );
           setTimeout(() => {
             onSuccess(authRes.user!);
-          }, 400);
+          }, 350);
         } else {
           setError(
             localizeErrorMessage(
               authRes.error ||
-                (lang === 'hi'
+                (isHi
                   ? 'यह मोबाइल नंबर रजिस्टर नहीं है! कृपया पहले नया खाता बनाएं।'
                   : 'Number is not registered! Please create an account first.')
             )
           );
         }
       } else {
-        // Register mode: create new account
-        const authRes = registerUserWithPhoneOtp(cleanP, {
+        // Register mode: create account in MongoDB Atlas
+        const authRes = await registerUserToBackendApi({
           name: name.trim(),
           email: email.trim(),
-          course: 'Complete C Programming Masterclass',
-          password: password.trim() || undefined
+          phone: cleanP,
+          course: 'Complete C Programming Masterclass'
         });
         setIsSubmitting(false);
 
         if (authRes.success && authRes.user) {
           setSuccessMsg(
-            lang === 'hi'
+            isHi
               ? `रजिस्ट्रेशन सफल! स्वागत है, ${authRes.user.name}! 🎉`
               : `Registration successful! Welcome, ${authRes.user.name}! 🎉`
           );
           setTimeout(() => {
             onSuccess(authRes.user!);
-          }, 400);
+          }, 350);
         } else {
           setError(
             localizeErrorMessage(
-              authRes.error || (lang === 'hi' ? 'रजिस्ट्रेशन विफल रहा।' : 'Registration failed.')
+              authRes.error || (isHi ? 'रजिस्ट्रेशन विफल रहा।' : 'Registration failed.')
             )
           );
         }
@@ -379,122 +327,89 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setIsSubmitting(false);
       setError(
         localizeErrorMessage(
-          err.message || (lang === 'hi' ? 'ओटीपी सत्यापन में त्रुटि हुई।' : 'Error verifying OTP.')
+          err.message || (isHi ? 'ओटीपी सत्यापन में त्रुटि हुई।' : 'Error verifying OTP.')
         )
       );
     }
   };
 
-  // Legacy / Password Login handler
-  const handlePasswordLogin = (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setSuccessMsg(null);
-
-    const trimmedId = loginId.trim();
-    const trimmedPass = loginPassword.trim();
-
-    if (!trimmedId) {
-      setError(
-        lang === 'hi'
-          ? 'कृपया रजिस्टर्ड ईमेल या मोबाइल नंबर दर्ज करें।'
-          : 'Please enter registered email or mobile number.'
-      );
-      return;
-    }
-    if (!trimmedPass) {
-      setError(
-        lang === 'hi' ? 'कृपया पासवर्ड दर्ज करें।' : 'Please enter your password.'
-      );
-      return;
-    }
-
-    setIsSubmitting(true);
-    setTimeout(() => {
-      const res = loginUserWithCredentials(trimmedId, trimmedPass);
-      setIsSubmitting(false);
-      if (res.success && res.user) {
-        setSuccessMsg(
-          lang === 'hi'
-            ? `लॉगिन सफल! स्वागत है, ${res.user.name}!`
-            : `Login successful! Welcome, ${res.user.name}!`
-        );
-        setTimeout(() => {
-          onSuccess(res.user!);
-        }, 300);
-      } else {
-        setError(
-          res.error ||
-            (lang === 'hi' ? 'लॉगिन विफल। कृपया पासवर्ड जांचें।' : 'Login failed. Please verify credentials.')
-        );
-      }
-    }, 200);
-  };
-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/75 backdrop-blur-md animate-in fade-in">
       <div
-        className={`w-full max-w-lg max-h-[92vh] sm:max-h-[90vh] flex flex-col rounded-2xl shadow-2xl relative border overflow-hidden my-auto transition-all ${
-          isDark ? 'bg-[#181B24] border-[#2B313F] text-white' : 'bg-white border-slate-200 text-slate-900'
+        className={`w-full max-w-lg max-h-[94vh] flex flex-col rounded-2xl shadow-2xl relative border overflow-hidden my-auto transition-all ${
+          isDark ? 'bg-[#181B24] border-[#2B313F] text-white' : 'bg-[#FAFBF7] border-[#CDD6C3] text-[#17231C]'
         }`}
       >
-        {/* Modal Top Header (Fixed) */}
-        <div className="p-4 sm:p-5 pb-3 border-b border-slate-700/30 shrink-0 relative">
+        {/* Modal Header */}
+        <div className={`p-4 sm:p-5 pb-3 border-b shrink-0 relative ${
+          isDark ? 'border-slate-700/30' : 'border-[#CDD6C3]'
+        }`}>
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-blue-600/10 text-blue-500 border border-blue-500/20 shrink-0">
+              <div className={`w-10 h-10 rounded-xl flex items-center justify-center border shrink-0 ${
+                isDark
+                  ? 'bg-blue-600/10 text-blue-500 border-blue-500/20'
+                  : 'bg-[#F7E8D8] text-[#AD5228] border-[#DFB999]'
+              }`}>
                 <Smartphone className="w-5 h-5" />
               </div>
               <div>
                 <h2 className="text-xl sm:text-2xl font-bold tracking-tight">
                   {mode === 'login'
-                    ? (lang === 'hi' ? 'C-Guru लॉगिन' : 'Sign In to C-Guru')
-                    : (lang === 'hi' ? 'नया खाता बनाएं' : 'Create an Account')}
+                    ? isHi ? 'C-Guru लॉगिन' : 'Sign In to C-Guru'
+                    : isHi ? 'नया खाता बनाएं' : 'Create an Account'}
                 </h2>
-                <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-[#3A4D41]'}`}>
                   {mode === 'login'
-                    ? (lang === 'hi' ? 'सुरक्षित मोबाइल OTP से तुरंत लॉगिन करें' : 'Fast and secure login with mobile OTP')
-                    : (lang === 'hi' ? 'रजिस्टर करें और C प्रोग्रामिंग की यात्रा शुरू करें' : 'Sign up to start your C programming masterclass')}
+                    ? isHi
+                      ? 'सुरक्षित WhatsApp OTP से 1-क्लिक में लॉगिन करें'
+                      : 'Fast and secure login via WhatsApp OTP'
+                    : isHi
+                    ? 'रजिस्टर करें और C प्रोग्रामिंग की यात्रा शुरू करें'
+                    : 'Register to start your C programming masterclass'}
                 </p>
               </div>
             </div>
 
-            {/* Prominent Close Button */}
             <button
               onClick={onClose}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all shadow-xs cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer shrink-0 ${
                 isDark
-                  ? 'bg-[#202531] border-[#2B313F] text-slate-200 hover:text-white hover:bg-[#2B313F]'
-                  : 'bg-slate-100 border-slate-300 text-slate-700 hover:text-slate-900 hover:bg-slate-200'
+                  ? 'bg-[#1E2330] border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800'
+                  : 'bg-[#E2EAE0] border-[#B4C4AE] text-[#1B2C22] hover:bg-[#D4E0D1]'
               }`}
-              title="Close popup"
+              title={isHi ? 'पॉपअप बंद करें' : 'Close popup'}
             >
-              <span>✕ {lang === 'hi' ? 'बंद करें' : 'Close'}</span>
+              <span>✕ {isHi ? 'बंद करें' : 'Close'}</span>
             </button>
           </div>
         </div>
 
         {/* Scrollable Body Content */}
         <div className="overflow-y-auto p-4 sm:p-6 space-y-4 flex-1">
-          {/* Status Alerts (Visible in both Google and Phone views) */}
           {/* Mode Switcher Tabs */}
-          <div className={`grid grid-cols-2 p-1 rounded-xl border ${
-            isDark ? 'bg-[#13161D] border-[#2B313F]' : 'bg-slate-100 border-slate-200'
-          }`}>
+          <div
+            className={`grid grid-cols-2 p-1 rounded-xl border ${
+              isDark ? 'bg-[#13161D] border-[#2B313F]' : 'bg-[#E6EBE0] border-[#CDD6C3]'
+            }`}
+          >
             <button
               type="button"
               onClick={() => {
                 setMode('login');
                 setOtpStep('phone');
                 setError(null);
+                setSuccessMsg(null);
               }}
-              className={`py-2 text-xs font-semibold rounded-lg transition-all ${
+              className={`py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
                 mode === 'login'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : isDark ? 'text-slate-400 hover:text-white' : 'text-slate-600 hover:text-slate-900'
+                  ? isDark
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'bg-[#FAFBF7] text-[#17231C] border border-[#B4C4AE] shadow-xs font-bold'
+                  : isDark ? 'text-slate-400 hover:text-white' : 'text-[#3A4D41] hover:text-[#17231C]'
               }`}
             >
-              {lang === 'hi' ? 'लॉगिन' : 'Sign In'}
+              {isHi ? 'लॉगिन' : 'Sign In'}
             </button>
             <button
               type="button"
@@ -502,404 +417,314 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 setMode('register');
                 setOtpStep('phone');
                 setError(null);
+                setSuccessMsg(null);
               }}
-              className={`py-2 text-xs font-semibold rounded-lg transition-all ${
+              className={`py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
                 mode === 'register'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : isDark ? 'text-slate-400 hover:text-white' : 'text-slate-600 hover:text-slate-900'
+                  ? isDark
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'bg-[#FAFBF7] text-[#17231C] border border-[#B4C4AE] shadow-xs font-bold'
+                  : isDark ? 'text-slate-400 hover:text-white' : 'text-[#3A4D41] hover:text-[#17231C]'
               }`}
             >
-              {lang === 'hi' ? 'रजिस्टर (नया खाता)' : 'Register (New Account)'}
+              {isHi ? 'रजिस्टर (नया खाता)' : 'Register (New Account)'}
             </button>
           </div>
 
           {/* Status Alerts */}
           {error && (
-            <div className="mb-3 p-3 rounded-xl text-xs flex items-start sm:items-center justify-between gap-2.5 bg-rose-500/15 border-2 border-rose-500/40 text-rose-300 animate-in fade-in">
+            <div className={`mb-3 p-3 rounded-xl text-xs flex items-start sm:items-center justify-between gap-2.5 border-2 animate-in fade-in ${
+              isDark
+                ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                : 'bg-rose-50 border-rose-300 text-rose-900'
+            }`}>
               <div className="flex items-center gap-2 min-w-0">
-                <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+                <AlertCircle className={`w-4 h-4 shrink-0 ${isDark ? 'text-rose-400' : 'text-rose-600'}`} />
                 <span className="font-medium">{error}</span>
               </div>
-              {mode === 'login' && error.toLowerCase().includes('not register') && (
+              {mode === 'login' && (error.toLowerCase().includes('not register') || error.includes('रजिस्टर नहीं')) && (
                 <button
                   type="button"
                   onClick={() => {
                     setMode('register');
+                    setOtpStep('phone');
                     setError(null);
                   }}
-                  className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shrink-0 transition-colors shadow-sm cursor-pointer whitespace-nowrap"
+                  className={`px-3 py-1.5 rounded-lg font-bold text-xs shrink-0 transition-colors shadow-sm cursor-pointer whitespace-nowrap border ${
+                    isDark
+                      ? 'bg-blue-600 hover:bg-blue-500 border-blue-600 text-white'
+                      : 'bg-[#AD5228] hover:bg-[#94431E] border-[#8C3F1C] text-[#FAFBF7]'
+                  }`}
                 >
-                  {lang === 'hi' ? 'रजिस्टर करें →' : 'Register Now →'}
+                  {isHi ? 'रजिस्टर करें →' : 'Register Now →'}
                 </button>
               )}
             </div>
           )}
 
           {successMsg && (
-            <div className="mb-3 p-3 rounded-xl text-xs flex items-center gap-2.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 animate-in fade-in">
+            <div className={`mb-3 p-3 rounded-xl text-xs flex items-center gap-2.5 border animate-in fade-in ${
+              isDark
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+                : 'bg-[#E4ECE1] border-[#9EB89A] text-[#1D3928]'
+            }`}>
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>{successMsg}</span>
             </div>
           )}
 
-        {/* TAB 1: OTP FLOW (Primary) */}
-        {authMethod === 'otp' && (
-          <div>
-            {otpStep === 'phone' ? (
-              /* Phone input form */
-              <form onSubmit={handleSendOtp} className="space-y-4">
-                {mode === 'register' && (
-                  <>
-                    <div>
-                      <label className={`block text-xs font-medium mb-1 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                        {lang === 'hi' ? 'पूरा नाम *' : 'Full Name *'}
-                      </label>
-                      <div className="relative">
-                        <UserIcon className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                        <input
-                          type="text"
-                          required
-                          value={name}
-                          onChange={(e) => setName(e.target.value)}
-                          placeholder={lang === 'hi' ? 'उदा. कुलदीप सिंह' : 'e.g. Alex Smith'}
-                          className={`w-full pl-9 pr-3 py-2.5 rounded-xl border text-xs sm:text-sm focus:outline-none focus:border-blue-500 ${
-                            isDark ? 'bg-[#13161D] border-[#2B313F] text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
-                          }`}
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className={`block text-xs font-medium mb-1 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                        {lang === 'hi' ? 'ईमेल आईडी *' : 'Email Address *'}
-                      </label>
-                      <div className="relative">
-                        <Mail className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                        <input
-                          type="email"
-                          required
-                          value={email}
-                          onChange={(e) => setEmail(e.target.value)}
-                          placeholder={lang === 'hi' ? 'उदा. yourname@gmail.com' : 'e.g. yourname@gmail.com'}
-                          className={`w-full pl-9 pr-3 py-2.5 rounded-xl border text-xs sm:text-sm focus:outline-none focus:border-blue-500 ${
-                            isDark ? 'bg-[#13161D] border-[#2B313F] text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
-                          }`}
-                        />
-                      </div>
-                    </div>
-                  </>
-                )}
-
-                <div>
-                  <label className={`block text-xs font-medium mb-1 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                    {lang === 'hi' ? 'मोबाइल नंबर (10-अंक) *' : 'Mobile Number (10 Digits) *'}
-                  </label>
-                  <div className="relative">
-                    <div className="absolute left-3 top-1/2 -translate-y-1/2 flex items-center gap-1 text-slate-400 text-xs font-semibold">
-                      <span>🇮🇳 +91</span>
-                    </div>
-                    <input
-                      type="tel"
-                      required
-                      maxLength={10}
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
-                      placeholder="9876543210"
-                      className={`w-full pl-16 pr-3 py-2.5 rounded-xl border text-xs sm:text-sm tracking-wider font-mono focus:outline-none focus:border-blue-500 ${
-                        isDark ? 'bg-[#13161D] border-[#2B313F] text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
-                      }`}
-                    />
-                  </div>
-                  <p className="text-[10px] text-slate-400 mt-1 flex items-center gap-1.5">
-                    <span className="inline-block w-2 h-2 rounded-full bg-emerald-500"></span>
-                    <span>
-                      {lang === 'hi'
-                        ? 'इस नंबर पर WhatsApp / SMS द्वारा 6-अंकों का ओटीपी भेजा जाएगा।'
-                        : 'A 6-digit OTP will be sent to your WhatsApp / Mobile.'}
-                    </span>
-                  </p>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={isSubmitting || cleanP.length !== 10}
-                  className="w-full py-3 rounded-xl font-semibold text-xs sm:text-sm bg-blue-600 hover:bg-blue-500 text-white transition-all flex items-center justify-center gap-2 disabled:opacity-50 shadow-md shadow-blue-500/20 active:scale-98 cursor-pointer"
-                >
-                  {isSubmitting ? (
-                    <RefreshCw className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <>
-                      <span>
-                        {mode === 'login'
-                          ? (lang === 'hi' ? 'ओटीपी प्राप्त करें' : 'Get OTP & Sign In')
-                          : (lang === 'hi' ? 'ओटीपी भेजें और रजिस्टर करें' : 'Send OTP & Register')}
-                      </span>
-                      <ArrowRight className="w-4 h-4" />
-                    </>
-                  )}
-                </button>
-
-                {/* Explicit Switch Option for Mobile Users */}
-                <div className="pt-2 text-center">
-                  {mode === 'login' ? (
-                    <div className="text-xs">
-                      <span className={isDark ? 'text-slate-400' : 'text-slate-600'}>
-                        {lang === 'hi' ? 'खाता नहीं है?' : "Don't have an account?"}{' '}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMode('register');
-                          setOtpStep('phone');
-                          setError(null);
-                        }}
-                        className="font-bold text-blue-500 hover:underline cursor-pointer ml-1"
-                      >
-                        {lang === 'hi' ? 'यहाँ रजिस्टर करें (नया खाता) →' : 'Register Now (Create Account) →'}
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="text-xs">
-                      <span className={isDark ? 'text-slate-400' : 'text-slate-600'}>
-                        {lang === 'hi' ? 'पहले से खाता है?' : 'Already registered?'}{' '}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMode('login');
-                          setOtpStep('phone');
-                          setError(null);
-                        }}
-                        className="font-bold text-blue-500 hover:underline cursor-pointer ml-1"
-                      >
-                        {lang === 'hi' ? 'सीधे लॉगिन करें →' : 'Sign In Directly →'}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </form>
-            ) : (
-              /* OTP verification screen */
-              <form onSubmit={handleVerifyOtp} className="space-y-5 animate-in fade-in duration-200">
-                <div className="flex items-center justify-between text-xs">
-                  <span className={isDark ? 'text-slate-400' : 'text-slate-600'}>
-                    {lang === 'hi' ? 'WhatsApp / SMS पर भेजा गया:' : 'OTP Sent via WhatsApp / SMS:'}{' '}
-                    <strong className={isDark ? 'text-white' : 'text-slate-900'}>+91 {cleanP}</strong>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOtpStep('phone');
-                      setError(null);
-                    }}
-                    className="text-blue-500 hover:underline flex items-center gap-1 font-medium cursor-pointer"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>{lang === 'hi' ? 'नंबर बदलें' : 'Change Number'}</span>
-                  </button>
-                </div>
-
-                {/* Individual OTP Boxes */}
-                <div>
-                  <label className={`block text-xs font-semibold uppercase tracking-wider mb-2 text-center ${
-                    isDark ? 'text-slate-300' : 'text-slate-700'
-                  }`}>
-                    {lang === 'hi' ? 'WhatsApp / SMS पर आया 6-अंकों का OTP दर्ज करें' : 'Enter 6-Digit WhatsApp / Mobile OTP'}
-                  </label>
-                  <div className="flex justify-center gap-1.5 sm:gap-2.5">
-                    {otpDigits.map((digit, index) => (
+          {/* STEP 1: PHONE INPUT (For Login or Register) */}
+          {otpStep === 'phone' ? (
+            <form onSubmit={handleSendOtp} className="space-y-4">
+              {mode === 'register' && (
+                <>
+                  <div>
+                    <label className={`block text-xs font-medium mb-1 ${isDark ? 'text-slate-300' : 'text-[#3A4D41]'}`}>
+                      {isHi ? 'पूरा नाम *' : 'Full Name *'}
+                    </label>
+                    <div className="relative">
+                      <UserIcon className={`w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 ${isDark ? 'text-slate-400' : 'text-[#53665A]'}`} />
                       <input
-                        key={index}
-                        ref={(el) => {
-                          otpInputRefs.current[index] = el;
-                        }}
                         type="text"
-                        inputMode="numeric"
-                        maxLength={1}
-                        value={digit}
-                        onChange={(e) => handleOtpChange(index, e.target.value)}
-                        onKeyDown={(e) => handleOtpKeyDown(index, e)}
-                        className={`w-9 sm:w-12 h-11 sm:h-13 text-center text-lg sm:text-xl font-bold font-mono rounded-xl border focus:outline-none focus:border-blue-500 transition-all ${
-                          digit
-                            ? 'border-blue-500 bg-blue-600/10 text-blue-400'
-                            : isDark
-                            ? 'bg-[#13161D] border-[#2B313F] text-white'
-                            : 'bg-slate-50 border-slate-300 text-slate-900'
+                        required
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        placeholder={isHi ? 'उदा. कुलदीप सिंह' : 'e.g. Alex Smith'}
+                        className={`w-full pl-9 pr-3 py-2.5 rounded-xl border text-xs sm:text-sm focus:outline-none ${
+                          isDark
+                            ? 'bg-[#13161D] border-[#2B313F] text-white focus:border-blue-500'
+                            : 'bg-[#FCFDF9] border-[#B4C4AE] text-[#17231C] focus:border-[#3E5D4C]'
                         }`}
                       />
-                    ))}
-                  </div>
-                </div>
-
-                {/* Resend & Timer */}
-                <div className="flex items-center justify-between text-xs pt-1">
-                  <span className={isDark ? 'text-slate-400' : 'text-slate-500'}>
-                    {lang === 'hi' ? 'ओटीपी नहीं मिला?' : "Didn't receive OTP?"}
-                  </span>
-                  {countdown > 0 ? (
-                    <span className="text-slate-400 font-mono">
-                      {lang === 'hi' ? 'पुनः भेजें' : 'Resend'}: 00:{countdown < 10 ? `0${countdown}` : countdown}s
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => handleSendOtp()}
-                      disabled={isSubmitting}
-                      className="text-blue-500 hover:underline font-semibold flex items-center gap-1 cursor-pointer"
-                    >
-                      <RefreshCw className="w-3 h-3" />
-                      <span>{lang === 'hi' ? 'पुनः ओटीपी भेजें' : 'Resend OTP'}</span>
-                    </button>
-                  )}
-                </div>
-
-                {/* Helpful friendly hint if user doesn't receive SMS/WhatsApp */}
-                {isSimulated && (
-                  <div className={`p-3 rounded-xl border text-xs flex items-start gap-2.5 ${
-                    isDark ? 'bg-emerald-950/30 border-emerald-500/30 text-emerald-300' : 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                  }`}>
-                    <span className="text-base leading-none">💬</span>
-                    <div className="space-y-0.5">
-                      <p className="font-bold">
-                        {lang === 'hi' ? 'WhatsApp पर OTP चेक करें' : 'Check WhatsApp for OTP'}
-                      </p>
-                      <p className="text-[11px] leading-relaxed opacity-90">
-                        {lang === 'hi'
-                          ? 'यदि मोबाइल SMS नहीं आया है, तो कृपया अपना WhatsApp ऐप खोलें। WaKit / WhatsApp पर भी OTP भेजा जाता है।'
-                          : 'If mobile SMS is delayed, please check your WhatsApp app. OTP is dispatched via WhatsApp / SMS.'}
-                      </p>
                     </div>
                   </div>
-                )}
 
-                <button
-                  type="submit"
-                  disabled={isSubmitting || otpDigits.join('').trim().length < 4}
-                  className="w-full py-3 rounded-xl font-semibold text-xs sm:text-sm bg-blue-600 hover:bg-blue-500 text-white transition-all flex items-center justify-center gap-2 disabled:opacity-50 shadow-md shadow-blue-500/20 active:scale-98 cursor-pointer"
-                >
-                  {isSubmitting ? (
-                    <RefreshCw className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <>
-                      <span>
-                        {mode === 'login'
-                          ? (lang === 'hi' ? 'सत्यापित करें और लॉगिन करें' : 'Verify & Sign In')
-                          : (lang === 'hi' ? 'सत्यापित करें और शुरू करें' : 'Verify & Get Started')}
-                      </span>
-                      <CheckCircle2 className="w-4 h-4" />
-                    </>
-                  )}
-                </button>
-              </form>
-            )}
-
-            {/* Toggle to Password Login */}
-            <div className="mt-6 pt-4 border-t border-slate-200 dark:border-[#2B313F] text-center">
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMethod('password');
-                  setError(null);
-                }}
-                className={`text-xs hover:underline inline-flex items-center gap-1.5 cursor-pointer ${
-                  isDark ? 'text-slate-400 hover:text-white' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <KeyRound className="w-3.5 h-3.5" />
-                <span>
-                  {lang === 'hi'
-                    ? 'पासवर्ड के माध्यम से लॉगिन करें'
-                    : 'Sign in with Password instead'}
-                </span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 2: PASSWORD LOGIN (Fallback Option) */}
-        {authMethod === 'password' && (
-          <form onSubmit={handlePasswordLogin} className="space-y-4">
-            <div>
-              <label className={`block text-xs font-medium mb-1 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                {lang === 'hi' ? 'रजिस्टर्ड ईमेल / मोबाइल नंबर' : 'Registered Email or Mobile'}
-              </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  required
-                  value={loginId}
-                  onChange={(e) => setLoginId(e.target.value)}
-                  placeholder={lang === 'hi' ? 'yourname@gmail.com या 9876543210' : 'yourname@gmail.com or 9876543210'}
-                  className={`w-full pl-9 pr-3 py-2.5 rounded-xl border text-xs sm:text-sm focus:outline-none focus:border-blue-500 ${
-                    isDark ? 'bg-[#13161D] border-[#2B313F] text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
-                  }`}
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className={`block text-xs font-medium mb-1 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                {lang === 'hi' ? 'पासवर्ड' : 'Password'}
-              </label>
-              <div className="relative">
-                <Lock className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  value={loginPassword}
-                  onChange={(e) => setLoginPassword(e.target.value)}
-                  placeholder={lang === 'hi' ? 'अपना पासवर्ड दर्ज करें' : 'Enter your password'}
-                  className={`w-full pl-9 pr-10 py-2.5 rounded-xl border text-xs sm:text-sm focus:outline-none focus:border-blue-500 ${
-                    isDark ? 'bg-[#13161D] border-[#2B313F] text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
-                  }`}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
-                >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="w-full py-3 rounded-xl font-semibold text-xs sm:text-sm bg-blue-600 hover:bg-blue-500 text-white transition-all flex items-center justify-center gap-2 shadow-md shadow-blue-500/20 active:scale-98 cursor-pointer"
-            >
-              {isSubmitting ? (
-                <RefreshCw className="w-4 h-4 animate-spin" />
-              ) : (
-                <>
-                  <span>{lang === 'hi' ? 'पासवर्ड से लॉगिन करें' : 'Sign In with Password'}</span>
-                  <ArrowRight className="w-4 h-4" />
+                  <div>
+                    <label className={`block text-xs font-medium mb-1 ${isDark ? 'text-slate-300' : 'text-[#3A4D41]'}`}>
+                      {isHi ? 'ईमेल आईडी *' : 'Email Address *'}
+                    </label>
+                    <div className="relative">
+                      <Mail className={`w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 ${isDark ? 'text-slate-400' : 'text-[#53665A]'}`} />
+                      <input
+                        type="email"
+                        required
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder={isHi ? 'उदा. आपकानाम@gmail.com' : 'yourname@gmail.com'}
+                        className={`w-full pl-9 pr-3 py-2.5 rounded-xl border text-xs sm:text-sm focus:outline-none ${
+                          isDark
+                            ? 'bg-[#13161D] border-[#2B313F] text-white focus:border-blue-500'
+                            : 'bg-[#FCFDF9] border-[#B4C4AE] text-[#17231C] focus:border-[#3E5D4C]'
+                        }`}
+                      />
+                    </div>
+                  </div>
                 </>
               )}
-            </button>
 
-            {/* Switch back to OTP */}
-            <div className="mt-4 pt-3 border-t border-slate-200 dark:border-[#2B313F] text-center">
+              {/* Mobile Number Field (Strictly 10-Digits with 🇮🇳 +91) */}
+              <div>
+                <label className={`block text-xs font-medium mb-1 ${isDark ? 'text-slate-300' : 'text-[#3A4D41]'}`}>
+                  {isHi ? 'मोबाइल नंबर (10-अंक) *' : 'Mobile Number (10 Digits) *'}
+                </label>
+                <div className="relative">
+                  <div className={`absolute left-3 top-1/2 -translate-y-1/2 flex items-center gap-1 text-xs font-semibold ${
+                    isDark ? 'text-slate-400' : 'text-[#3A4D41]'
+                  }`}>
+                    <span>🇮🇳 +91</span>
+                  </div>
+                  <input
+                    type="tel"
+                    required
+                    maxLength={10}
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
+                    placeholder="9680820316"
+                    className={`w-full pl-16 pr-3 py-2.5 rounded-xl border text-xs sm:text-sm tracking-wider font-mono focus:outline-none ${
+                      isDark
+                        ? 'bg-[#13161D] border-[#2B313F] text-white focus:border-blue-500'
+                        : 'bg-[#FCFDF9] border-[#B4C4AE] text-[#17231C] focus:border-[#3E5D4C]'
+                    }`}
+                  />
+                </div>
+                <p className={`text-[10px] mt-1.5 flex items-center gap-1.5 ${isDark ? 'text-slate-400' : 'text-[#53665A]'}`}>
+                  <span className="inline-block w-2 h-2 rounded-full bg-emerald-600"></span>
+                  <span>
+                    {isHi
+                      ? 'इस नंबर पर WhatsApp द्वारा 6-अंकों का सुरक्षित OTP भेजा जाएगा।'
+                      : 'A secure 6-digit OTP will be sent to your WhatsApp.'}
+                  </span>
+                </p>
+              </div>
+
               <button
-                type="button"
-                onClick={() => {
-                  setAuthMethod('otp');
-                  setOtpStep('phone');
-                  setError(null);
-                }}
-                className={`text-xs hover:underline inline-flex items-center gap-1.5 cursor-pointer ${
-                  isDark ? 'text-slate-400 hover:text-white' : 'text-slate-600 hover:text-slate-900'
+                type="submit"
+                disabled={isSubmitting || cleanP.length !== 10}
+                className={`w-full py-3 rounded-xl font-semibold text-xs sm:text-sm border transition-all flex items-center justify-center gap-2 disabled:opacity-50 shadow-sm active:scale-98 cursor-pointer ${
+                  isDark
+                    ? 'bg-blue-600 hover:bg-blue-500 border-blue-600 text-white shadow-blue-500/20'
+                    : 'bg-[#AD5228] hover:bg-[#94431E] border-[#8C3F1C] text-[#FAFBF7]'
                 }`}
               >
-                <Smartphone className="w-3.5 h-3.5 text-blue-500" />
-                <span className="text-blue-500 font-medium">
-                  {lang === 'hi' ? 'वापस मोबाइल OTP से लॉगिन करें' : 'Switch back to Mobile OTP'}
-                </span>
+                {isSubmitting ? (
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                ) : (
+                  <>
+                    <span>
+                      {mode === 'login'
+                        ? isHi ? 'WhatsApp OTP प्राप्त करें' : 'Get WhatsApp OTP'
+                        : isHi ? 'ओटीपी भेजें और रजिस्टर करें' : 'Send OTP & Register'}
+                    </span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
               </button>
-            </div>
-          </form>
-        )}
+
+              {/* Bottom Mode Switch Link */}
+              <div className="pt-2 text-center text-xs">
+                {mode === 'login' ? (
+                  <div>
+                    <span className={isDark ? 'text-slate-400' : 'text-[#3A4D41]'}>
+                      {isHi ? 'खाता नहीं है?' : "Don't have an account?"}{' '}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('register');
+                        setOtpStep('phone');
+                        setError(null);
+                      }}
+                      className={`font-bold hover:underline cursor-pointer ml-1 ${isDark ? 'text-blue-500' : 'text-[#3E5D4C]'}`}
+                    >
+                      {isHi ? 'यहाँ रजिस्टर करें (नया खाता) →' : 'Register Now (Create Account) →'}
+                    </button>
+                  </div>
+                ) : (
+                  <div>
+                    <span className={isDark ? 'text-slate-400' : 'text-[#3A4D41]'}>
+                      {isHi ? 'पहले से खाता है?' : 'Already registered?'}{' '}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('login');
+                        setOtpStep('phone');
+                        setError(null);
+                      }}
+                      className={`font-bold hover:underline cursor-pointer ml-1 ${isDark ? 'text-blue-500' : 'text-[#3E5D4C]'}`}
+                    >
+                      {isHi ? 'सीधे लॉगिन करें →' : 'Sign In Directly →'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </form>
+          ) : (
+            /* STEP 2: VERIFY OTP (Private - Zero On-Screen Exposure) */
+            <form onSubmit={handleVerifyOtp} className="space-y-4 animate-in fade-in duration-200">
+              <div className="flex items-center justify-between text-xs">
+                <span className={isDark ? 'text-slate-400' : 'text-[#3A4D41]'}>
+                  {isHi ? 'WhatsApp पर भेजा गया:' : 'Sent via WhatsApp:'}{' '}
+                  <strong className={isDark ? 'text-white' : 'text-[#17231C]'}>+91 {cleanP}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOtpStep('phone');
+                    setError(null);
+                  }}
+                  className={`hover:underline flex items-center gap-1 font-medium cursor-pointer ${
+                    isDark ? 'text-blue-500' : 'text-[#AD5228]'
+                  }`}
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>{isHi ? 'नंबर बदलें' : 'Change Number'}</span>
+                </button>
+              </div>
+
+              {/* 6 OTP Boxes */}
+              <div>
+                <label className={`block text-xs font-semibold uppercase tracking-wider mb-2 text-center ${
+                  isDark ? 'text-slate-300' : 'text-[#3A4D41]'
+                }`}>
+                  {isHi ? 'WhatsApp पर आया 6-अंकों का OTP दर्ज करें' : 'Enter 6-Digit WhatsApp OTP'}
+                </label>
+                <div className="flex justify-center gap-1.5 sm:gap-2.5">
+                  {otpDigits.map((digit, index) => (
+                    <input
+                      key={index}
+                      ref={(el) => {
+                        otpInputRefs.current[index] = el;
+                      }}
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={1}
+                      value={digit}
+                      onChange={(e) => handleOtpChange(index, e.target.value)}
+                      onKeyDown={(e) => handleOtpKeyDown(index, e)}
+                      className={`w-9 sm:w-12 h-11 sm:h-13 text-center text-lg sm:text-xl font-bold font-mono rounded-xl border focus:outline-none transition-all ${
+                        digit
+                          ? isDark
+                            ? 'border-blue-500 bg-blue-600/10 text-blue-400'
+                            : 'border-[#3E5D4C] bg-[#E2EAE0] text-[#1D3928]'
+                          : isDark
+                          ? 'bg-[#13161D] border-[#2B313F] text-white focus:border-blue-500'
+                          : 'bg-[#FCFDF9] border-[#B4C4AE] text-[#17231C] focus:border-[#3E5D4C]'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              {/* Resend OTP & Timer */}
+              <div className="flex items-center justify-between text-xs pt-1">
+                <span className={isDark ? 'text-slate-400' : 'text-[#53665A]'}>
+                  {isHi ? 'ओटीपी नहीं मिला?' : "Didn't receive OTP?"}
+                </span>
+                {countdown > 0 ? (
+                  <span className={`font-mono ${isDark ? 'text-slate-400' : 'text-[#53665A]'}`}>
+                    {isHi ? 'पुनः भेजें' : 'Resend'}: 00:{countdown < 10 ? `0${countdown}` : countdown}s
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleSendOtp()}
+                    disabled={isSubmitting}
+                    className={`hover:underline font-semibold flex items-center gap-1 cursor-pointer ${
+                      isDark ? 'text-blue-500' : 'text-[#AD5228]'
+                    }`}
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>{isHi ? 'पुनः ओटीपी भेजें' : 'Resend OTP'}</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Submit Verification */}
+              <button
+                type="submit"
+                disabled={isSubmitting || otpDigits.join('').trim().length < 4}
+                className={`w-full py-3 rounded-xl font-semibold text-xs sm:text-sm border transition-all flex items-center justify-center gap-2 disabled:opacity-50 shadow-sm active:scale-98 cursor-pointer ${
+                  isDark
+                    ? 'bg-blue-600 hover:bg-blue-500 border-blue-600 text-white shadow-blue-500/20'
+                    : 'bg-[#AD5228] hover:bg-[#94431E] border-[#8C3F1C] text-[#FAFBF7]'
+                }`}
+              >
+                {isSubmitting ? (
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                ) : (
+                  <>
+                    <span>
+                      {mode === 'login'
+                        ? isHi ? 'सत्यापित करें और लॉगिन करें' : 'Verify & Sign In'
+                        : isHi ? 'सत्यापित करें और खाता बनाएं' : 'Verify & Create Account'}
+                    </span>
+                    <CheckCircle2 className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+            </form>
+          )}
         </div>
       </div>
     </div>

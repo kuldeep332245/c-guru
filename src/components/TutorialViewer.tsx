@@ -16,6 +16,7 @@ import {
 import { Topic, UserProgress } from '../types';
 import { C_TOPICS } from '../data/cTopics';
 import { TopicDetailView } from './TopicDetailView';
+import { translateCategory } from '../utils/i18nHelpers';
 
 interface TutorialViewerProps {
   currentTopic: Topic;
@@ -93,27 +94,30 @@ export const TutorialViewer: React.FC<TutorialViewerProps> = ({
     );
   }
 
-  // Otherwise, show the Topic Explorer Catalog
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
       {/* Banner */}
       <div
-        className={`rounded-3xl p-6 sm:p-8 border shadow-lg flex flex-col md:flex-row items-start md:items-center justify-between gap-4 transition-all ${
+        className={`rounded-3xl p-6 sm:p-8 border shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4 transition-all ${
           isDark
             ? 'bg-slate-900/90 border-slate-800'
-            : 'bg-white border-slate-200'
+            : 'bg-[#FAFBF7] border-[#CDD6C3]'
         }`}
       >
         <div className="space-y-1">
           <div className="flex items-center gap-2.5">
-            <div className="p-2.5 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white shadow-md">
+            <div className={`p-2.5 rounded-xl shadow-sm border ${
+              isDark
+                ? 'bg-gradient-to-tr from-blue-600 to-indigo-600 text-white border-transparent'
+                : 'bg-[#3E5D4C] text-[#FAFBF7] border-[#2C4437]'
+            }`}>
               <BookOpen className="w-5 h-5" />
             </div>
-            <h1 className={`text-xl sm:text-2xl font-extrabold tracking-tight ${isDark ? 'text-white' : 'text-slate-900'}`}>
+            <h1 className={`text-xl sm:text-2xl font-extrabold tracking-tight ${isDark ? 'text-white' : 'text-[#17231C]'}`}>
               {lang === 'hi' ? 'C प्रोग्रामिंग विषय सूची (0 से File Handling)' : 'Complete C Language Curriculum'}
             </h1>
           </div>
-          <p className="text-xs sm:text-sm text-slate-400 pl-0 sm:pl-11">
+          <p className={`text-xs sm:text-sm pl-0 sm:pl-11 ${isDark ? 'text-slate-400' : 'text-[#3A4D41]'}`}>
             {lang === 'hi'
               ? 'किसी भी टॉपिक पर क्लिक करें - अंदर विस्तृत थ्योरी, प्रैक्टिकल कोडिंग और 40 प्रश्नों का टेस्ट मिलेगा!'
               : 'Click any topic to open its dedicated learning space with theory, hands-on practicals, and 40-question quiz!'}
@@ -122,16 +126,16 @@ export const TutorialViewer: React.FC<TutorialViewerProps> = ({
 
         {/* Quick Search */}
         <div className="relative w-full md:w-72">
-          <Search className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
+          <Search className={`w-4 h-4 absolute left-3 top-3 ${isDark ? 'text-slate-400' : 'text-[#53665A]'}`} />
           <input
             type="text"
             placeholder={lang === 'hi' ? 'टॉपिक खोजें...' : 'Search curriculum...'}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className={`w-full pl-9 pr-4 py-2 rounded-xl border text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 transition-colors ${
+            className={`w-full pl-9 pr-4 py-2 rounded-xl border text-xs focus:outline-none transition-colors ${
               isDark
-                ? 'bg-slate-950/80 border-slate-800 text-slate-100 placeholder:text-slate-500'
-                : 'bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400'
+                ? 'bg-slate-950/80 border-slate-800 text-slate-100 placeholder:text-slate-500 focus:ring-2 focus:ring-blue-500'
+                : 'bg-[#FCFDF9] border-[#B4C4AE] text-[#17231C] placeholder:text-[#53665A] focus:border-[#3E5D4C]'
             }`}
           />
         </div>
@@ -145,15 +149,17 @@ export const TutorialViewer: React.FC<TutorialViewerProps> = ({
             <button
               key={cat}
               onClick={() => setSelectedCategory(cat)}
-              className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold border transition-all ${
+              className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold border transition-all cursor-pointer ${
                 isSelected
-                  ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                  ? isDark
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                    : 'bg-[#3E5D4C] text-[#FAFBF7] border-[#2C4437] shadow-xs font-bold'
                   : isDark
                   ? 'bg-[#181B24] border-[#2B313F] text-slate-300 hover:text-white hover:border-[#3E465A]'
-                  : 'bg-white border-slate-200 text-slate-700 hover:text-slate-900 hover:border-slate-300'
+                  : 'bg-[#E2EAE0] border-[#B4C4AE] text-[#1B2C22] hover:bg-[#D4E0D1]'
               }`}
             >
-              {cat}
+              {translateCategory(cat, lang === 'hi')}
             </button>
           );
         })}
@@ -172,28 +178,32 @@ export const TutorialViewer: React.FC<TutorialViewerProps> = ({
               className={`rounded-2xl p-5 sm:p-6 border shadow-sm transition-all hover:shadow-md hover:scale-[1.01] cursor-pointer flex flex-col justify-between group ${
                 isDark
                   ? 'bg-[#181B24] border-[#2B313F] hover:border-blue-500/50'
-                  : 'bg-white border-slate-200 hover:border-blue-400'
-              } ${isDone ? 'ring-1 ring-emerald-500/40' : ''}`}
+                  : 'bg-[#FAFBF7] border-[#CDD6C3] hover:border-[#8FA68B]'
+              } ${isDone ? 'ring-1 ring-[#3E5D4C]/40' : ''}`}
             >
               <div className="space-y-3">
                 {/* Header row */}
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-md bg-blue-500/10 text-blue-400 border border-blue-500/20">
-                      Module {topic.order}
+                    <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-md border ${
+                      isDark
+                        ? 'bg-blue-500/10 text-blue-400 border-blue-500/20'
+                        : 'bg-[#F7E8D8] text-[#6D3115] border-[#DFB999]'
+                    }`}>
+                      {lang === 'hi' ? `अध्याय ${topic.order}` : `Module ${topic.order}`}
                     </span>
                   </div>
 
                   <div className="flex items-center gap-1.5">
                     {isDone ? (
-                      <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-400">
+                      <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
                         <CheckCircle2 className="w-4 h-4" />
-                        <span>Completed</span>
+                        <span>{lang === 'hi' ? 'पूर्ण' : 'Completed'}</span>
                       </span>
                     ) : (
-                      <span className="text-[11px] text-slate-400 flex items-center gap-1">
+                      <span className={`text-[11px] flex items-center gap-1 ${isDark ? 'text-slate-400' : 'text-[#53665A]'}`}>
                         <Clock className="w-3.5 h-3.5" />
-                        <span>{topic.readTimeMinutes} min</span>
+                        <span>{topic.readTimeMinutes} {lang === 'hi' ? 'मिनट' : 'min'}</span>
                       </span>
                     )}
                   </div>
@@ -203,49 +213,55 @@ export const TutorialViewer: React.FC<TutorialViewerProps> = ({
                 <h3 className={`text-base sm:text-lg font-bold transition-colors ${
                   isDark
                     ? 'text-white group-hover:text-blue-400'
-                    : 'text-slate-900 group-hover:text-blue-600'
+                    : 'text-[#17231C] group-hover:text-[#AD5228]'
                 }`}>
                   {lang === 'hi' ? topic.titleHindi : topic.title}
                 </h3>
 
                 {/* Summary */}
-                <p className={`text-xs line-clamp-2 leading-relaxed ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+                <p className={`text-xs line-clamp-2 leading-relaxed ${isDark ? 'text-slate-300' : 'text-[#3A4D41]'}`}>
                   {lang === 'hi' ? topic.summaryHindi : topic.summary}
                 </p>
 
                 {/* Badges: Theory, Practical, 40-Q Quiz */}
                 <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[10px] font-semibold">
                   <span className={`px-2 py-0.5 rounded-md border flex items-center gap-1 ${
-                    isDark ? 'border-[#2B313F] bg-[#14171E] text-slate-300' : 'border-slate-200 bg-slate-100 text-slate-700'
+                    isDark ? 'border-[#2B313F] bg-[#14171E] text-slate-300' : 'border-[#B4C4AE] bg-[#E2EAE0] text-[#1B2C22]'
                   }`}>
-                    <BookOpen className="w-3 h-3 text-blue-400" />
-                    <span>Theory</span>
+                    <BookOpen className={`w-3 h-3 ${isDark ? 'text-blue-400' : 'text-[#3E5D4C]'}`} />
+                    <span>{lang === 'hi' ? 'थ्योरी' : 'Theory'}</span>
                   </span>
                   <span className={`px-2 py-0.5 rounded-md border flex items-center gap-1 ${
-                    isDark ? 'border-[#2B313F] bg-[#14171E] text-slate-300' : 'border-slate-200 bg-slate-100 text-slate-700'
+                    isDark ? 'border-[#2B313F] bg-[#14171E] text-slate-300' : 'border-[#B4C4AE] bg-[#E2EAE0] text-[#1B2C22]'
                   }`}>
-                    <Code2 className="w-3 h-3 text-emerald-400" />
-                    <span>Practical</span>
+                    <Code2 className="w-3 h-3 text-emerald-700 dark:text-emerald-400" />
+                    <span>{lang === 'hi' ? 'प्रैक्टिकल' : 'Practical'}</span>
                   </span>
-                  <span className="px-2 py-0.5 rounded-md border border-amber-500/30 bg-amber-500/10 text-amber-400 flex items-center gap-1">
+                  <span className={`px-2 py-0.5 rounded-md border flex items-center gap-1 ${
+                    isDark ? 'border-amber-500/30 bg-amber-500/10 text-amber-400' : 'border-[#DFB999] bg-[#F7E8D8] text-[#6D3115]'
+                  }`}>
                     <HelpCircle className="w-3 h-3" />
-                    <span>40-Q Test</span>
+                    <span>{lang === 'hi' ? '40-प्रश्नों का टेस्ट' : '40-Q Test'}</span>
                   </span>
                 </div>
               </div>
 
               {/* Bottom CTA Button */}
               <div className={`pt-3.5 border-t mt-4 flex items-center justify-between ${
-                isDark ? 'border-[#2B313F]' : 'border-slate-100'
+                isDark ? 'border-[#2B313F]' : 'border-[#CDD6C3]'
               }`}>
-                <span className="text-xs font-bold text-blue-400 group-hover:translate-x-1 transition-transform flex items-center gap-1">
-                  <span>Open Topic</span>
+                <span className={`text-xs font-bold flex items-center gap-1 px-3 py-1.5 rounded-lg border transition-all ${
+                  isDark
+                    ? 'border-transparent text-blue-400 group-hover:translate-x-1'
+                    : 'bg-[#E2EAE0] group-hover:bg-[#D4E0D1] border-[#B4C4AE] text-[#1B2C22]'
+                }`}>
+                  <span>{lang === 'hi' ? 'अध्याय खोलें' : 'Open Topic'}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </span>
 
                 {quizScore && (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
-                    Quiz: {quizScore.score}/{quizScore.total}
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400">
+                    {lang === 'hi' ? `क्विज़: ${quizScore.score}/${quizScore.total}` : `Quiz: ${quizScore.score}/${quizScore.total}`}
                   </span>
                 )}
               </div>

@@ -117,7 +117,7 @@ export function validateRealEmail(
   rawEmail: string,
   lang: string = 'hi'
 ): EmailValidationResult {
-  const isHi = lang === 'hi';
+  const isHi = lang !== 'en';
   const email = (rawEmail || '').trim().toLowerCase();
 
   // 1. Empty check

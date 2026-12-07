@@ -137,6 +137,7 @@ export interface BugQuestion {
   hint: string;
   hintHindi: string;
   options: string[];
+  optionsHindi?: string[];
   correctOptionIndex: number;
   fixedCode: string;
   explanation: string;

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { C_SYNTAX_DATA } from '../data/cSyntax';
 import { SyntaxItem } from '../types';
+import { translateCategory } from '../utils/i18nHelpers';
 
 interface SyntaxGuideProps {
   isDark: boolean;
@@ -23,6 +24,7 @@ export const SyntaxGuide: React.FC<SyntaxGuideProps> = ({
   lang,
   onOpenInCompiler
 }) => {
+  const isHi = lang !== 'en';
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -63,37 +65,41 @@ export const SyntaxGuide: React.FC<SyntaxGuideProps> = ({
         className={`rounded-3xl p-6 sm:p-8 border shadow-lg flex flex-col md:flex-row items-start md:items-center justify-between gap-4 transition-all ${
           isDark
             ? 'bg-slate-900/90 border-slate-800'
-            : 'bg-white border-slate-200'
+            : 'bg-[#FAFBF7] border-[#CDD6C3]'
         }`}
       >
         <div className="space-y-1">
           <div className="flex items-center gap-2.5">
-            <div className="p-2.5 rounded-xl bg-gradient-to-tr from-cyan-600 to-blue-600 text-white shadow-md">
+            <div className={`p-2.5 rounded-xl border shadow-sm ${
+              isDark
+                ? 'bg-gradient-to-tr from-cyan-600 to-blue-600 text-white border-transparent'
+                : 'bg-[#3E5D4C] text-[#FAFBF7] border-[#2C4437]'
+            }`}>
               <BookMarked className="w-5 h-5" />
             </div>
-            <h1 className={`text-xl sm:text-2xl font-extrabold tracking-tight ${isDark ? 'text-white' : 'text-slate-900'}`}>
-              {lang === 'hi' ? 'C सिंटैक्स चीट-शीट & रेफरेंस गाइड' : 'Complete C Syntax Cheat Sheet & Rules'}
+            <h1 className={`text-xl sm:text-2xl font-extrabold tracking-tight ${isDark ? 'text-white' : 'text-[#17231C]'}`}>
+              {isHi ? 'C सिंटैक्स चीट-शीट और रेफरेंस गाइड' : 'Complete C Syntax Cheat Sheet & Rules'}
             </h1>
           </div>
-          <p className="text-xs sm:text-sm text-slate-400 pl-0 sm:pl-11">
-            {lang === 'hi'
-              ? 'Variables, if-else, switch, loops, functions, pointers से लेकर files तक के सभी syntaxes एक जगह!'
+          <p className={`text-xs sm:text-sm pl-0 sm:pl-11 ${isDark ? 'text-slate-400' : 'text-[#3A4D41]'}`}>
+            {isHi
+              ? 'वेरिएबल्स, शर्तें, लूप्स, फ़ंक्शन, पॉइंटर्स और फ़ाइल हैंडलिंग के सभी सिंटैक्स नियम एक जगह!'
               : 'Quick reference for syntax rules, templates, format specifiers, and boilerplate patterns in C.'}
           </p>
         </div>
 
         {/* Quick Search */}
         <div className="relative w-full md:w-64">
-          <Search className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
+          <Search className={`w-4 h-4 absolute left-3 top-3 ${isDark ? 'text-slate-400' : 'text-[#53665A]'}`} />
           <input
             type="text"
-            placeholder={lang === 'hi' ? 'Syntax खोजें (e.g. pointer, loop)...' : 'Search syntax...'}
+            placeholder={isHi ? 'सिंटैक्स खोजें (जैसे pointer, loop)...' : 'Search syntax...'}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className={`w-full pl-9 pr-4 py-2 rounded-xl border text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 transition-colors ${
+            className={`w-full pl-9 pr-4 py-2 rounded-xl border text-xs focus:outline-none transition-colors ${
               isDark
-                ? 'bg-slate-950/80 border-slate-800 text-slate-100 placeholder:text-slate-500'
-                : 'bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400'
+                ? 'bg-slate-950/80 border-slate-800 text-slate-100 placeholder:text-slate-500 focus:ring-2 focus:ring-blue-500'
+                : 'bg-[#FCFDF9] border-[#B4C4AE] text-[#17231C] placeholder:text-[#53665A] focus:border-[#3E5D4C]'
             }`}
           />
         </div>
@@ -109,13 +115,15 @@ export const SyntaxGuide: React.FC<SyntaxGuideProps> = ({
               onClick={() => setSelectedCategory(cat)}
               className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold border transition-all ${
                 isSelected
-                  ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                  ? isDark
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                    : 'bg-[#3E5D4C] text-[#FAFBF7] border-[#2C4437] shadow-sm'
                   : isDark
                   ? 'bg-slate-900/80 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
-                  : 'bg-white border-slate-200 text-slate-600 hover:text-slate-900 hover:border-slate-300'
+                  : 'bg-[#E2EAE0] border-[#B4C4AE] text-[#1B2C22] hover:bg-[#D4E0D1]'
               }`}
             >
-              {cat}
+              {translateCategory(cat, isHi)}
             </button>
           );
         })}
@@ -127,48 +135,56 @@ export const SyntaxGuide: React.FC<SyntaxGuideProps> = ({
           <div
             key={item.id}
             className={`rounded-3xl p-6 border shadow-lg space-y-4 flex flex-col justify-between transition-all hover:shadow-xl ${
-              isDark ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200'
+              isDark ? 'bg-slate-900/90 border-slate-800' : 'bg-[#FAFBF7] border-[#CDD6C3]'
             }`}
           >
             <div className="space-y-3">
               {/* Header */}
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20">
-                  {item.category}
+                <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+                  isDark
+                    ? 'bg-blue-500/10 text-blue-400 border-blue-500/20'
+                    : 'bg-[#F7E8D8] text-[#6D3115] border-[#DFB999]'
+                }`}>
+                  {translateCategory(item.category, isHi)}
                 </span>
 
                 <button
                   onClick={() => handleCopy(item.syntaxTemplate, item.id)}
-                  className="flex items-center gap-1 text-xs text-slate-400 hover:text-blue-400 transition-colors"
-                  title="Copy syntax template"
+                  className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors ${
+                    isDark
+                      ? 'border-slate-800 text-slate-400 hover:text-blue-400'
+                      : 'border-[#B4C4AE] bg-[#E2EAE0] text-[#1B2C22] hover:bg-[#D4E0D1]'
+                  }`}
+                  title={isHi ? 'सिंटैक्स कॉपी करें' : 'Copy syntax template'}
                 >
                   {copiedId === item.id ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-emerald-400" />
-                      <span className="text-emerald-400 font-medium">Copied!</span>
+                      <Check className="w-3.5 h-3.5 text-emerald-500" />
+                      <span className="text-emerald-600 font-medium">{isHi ? 'कॉपी हुआ!' : 'Copied!'}</span>
                     </>
                   ) : (
                     <>
                       <Copy className="w-3.5 h-3.5" />
-                      <span>Copy Syntax</span>
+                      <span>{isHi ? 'सिंटैक्स कॉपी करें' : 'Copy Syntax'}</span>
                     </>
                   )}
                 </button>
               </div>
 
-              <h3 className={`text-base sm:text-lg font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                {lang === 'hi' ? item.titleHindi : item.title}
+              <h3 className={`text-base sm:text-lg font-bold ${isDark ? 'text-white' : 'text-[#17231C]'}`}>
+                {isHi ? item.titleHindi : item.title}
               </h3>
 
-              <p className="text-xs leading-relaxed text-slate-400">
-                {lang === 'hi' ? item.descriptionHindi : item.description}
+              <p className={`text-xs leading-relaxed ${isDark ? 'text-slate-400' : 'text-[#3A4D41]'}`}>
+                {isHi ? item.descriptionHindi : item.description}
               </p>
 
               {/* Syntax Blueprint Box */}
               <div className="rounded-2xl border border-blue-500/20 bg-slate-950/90 overflow-hidden shadow-inner">
-                <div className="px-3.5 py-1.5 bg-blue-500/10 text-blue-400 text-[10px] font-mono font-bold uppercase tracking-wider flex items-center gap-1.5 border-b border-blue-500/20">
+                <div className="px-3.5 py-1.5 bg-blue-500/10 text-cyan-300 text-[10px] font-mono font-bold uppercase tracking-wider flex items-center gap-1.5 border-b border-blue-500/20">
                   <Layers className="w-3 h-3" />
-                  <span>Syntax Blueprint (Template)</span>
+                  <span>{isHi ? 'सिंटैक्स प्रारूप (टेम्पलेट)' : 'Syntax Blueprint (Template)'}</span>
                 </div>
                 <pre className="p-3.5 text-xs font-mono text-cyan-300 overflow-x-auto whitespace-pre-wrap leading-relaxed">
                   <code>{item.syntaxTemplate}</code>
@@ -178,7 +194,7 @@ export const SyntaxGuide: React.FC<SyntaxGuideProps> = ({
               {/* Working Example */}
               <div className="rounded-2xl border border-slate-800 bg-[#070A12] overflow-hidden shadow-inner">
                 <div className="px-3.5 py-1.5 bg-slate-900/60 text-slate-400 text-[10px] font-mono font-bold uppercase tracking-wider border-b border-slate-800/80">
-                  Real C Example
+                  {isHi ? 'वास्तविक C उदाहरण' : 'Real C Example'}
                 </div>
                 <pre className="p-3.5 text-xs font-mono text-slate-200 overflow-x-auto whitespace-pre-wrap leading-relaxed">
                   <code>{item.exampleSnippet}</code>
@@ -188,14 +204,18 @@ export const SyntaxGuide: React.FC<SyntaxGuideProps> = ({
 
             {/* Run Example Button */}
             <div className={`pt-3 border-t flex items-center justify-between ${
-              isDark ? 'border-slate-800' : 'border-slate-100'
+              isDark ? 'border-slate-800' : 'border-[#CDD6C3]'
             }`}>
               <button
                 onClick={() => onOpenInCompiler(item.exampleSnippet)}
-                className="flex items-center gap-1.5 text-xs font-bold text-blue-400 hover:text-blue-300 transition-colors"
+                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border text-xs font-bold transition-colors ${
+                  isDark
+                    ? 'border-blue-500/30 text-blue-400 hover:text-blue-300'
+                    : 'bg-[#E2EAE0] hover:bg-[#D4E0D1] border-[#B4C4AE] text-[#1B2C22]'
+                }`}
               >
-                <Terminal className="w-3.5 h-3.5" />
-                <span>{lang === 'hi' ? 'Compiler में टेस्ट करें' : 'Test in Playground'}</span>
+                <Terminal className={`w-3.5 h-3.5 ${isDark ? '' : 'text-[#AD5228]'}`} />
+                <span>{isHi ? 'कम्पाइलर में टेस्ट करें' : 'Test in Playground'}</span>
               </button>
             </div>
           </div>

@@ -1,6 +1,8 @@
 // Vercel Serverless Function: Consolidated All-In-One Backend (1 Function for Hobby Plan)
 import express from 'express';
-import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import JSZip from 'jszip';
 import {
   registerOrUpdateMongoUser,
   findUserByPhoneOrEmail,
@@ -18,21 +20,41 @@ import {
   getLeaderboardFromDb,
   saveCertificateInDb,
   getCertificateFromDb,
-  savePaymentInDb
+  savePaymentInDb,
+  resetUserPassword
 } from '../src/db/userService';
 import { resetAndReconnect } from '../src/db/mongodb';
 import { validateRealEmail } from '../src/utils/emailValidator';
 import {
-  hashPassword,
-  verifyPassword,
   generateSessionToken,
   verifySessionToken,
   isAuthorizedAdmin,
-  sanitizeMongoInput
+  sanitizeMongoInput,
+  generateOtpVerificationToken,
+  generateWakitOtpToken,
+  verifySubmittedOtp,
+  getWakitApiKey,
+  MASTER_ADMIN_PHONE,
+  MASTER_ADMIN_EMAIL
 } from '../src/utils/serverSecurity';
 import { GoogleGenAI } from '@google/genai';
 
 const app = express();
+
+// Path normalizer for Vercel rewrites & serverless invocations
+app.use((req, _res, next) => {
+  const matchedPath =
+    (req.headers['x-matched-path'] as string) ||
+    (req.headers['x-vercel-matched-path'] as string) ||
+    (req.headers['x-forwarded-uri'] as string) ||
+    (typeof req.query?.path === 'string' ? req.query.path : '');
+
+  if (matchedPath && (req.url === '/' || req.url === '/api' || req.url === '')) {
+    req.url = matchedPath.startsWith('/') ? matchedPath : `/${matchedPath}`;
+  }
+  next();
+});
+
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
@@ -43,7 +65,7 @@ app.use((_req, res, next) => {
   res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT');
   res.setHeader(
     'Access-Control-Allow-Headers',
-    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, Authorization, x-admin-token, x-admin-email, x-admin-phone'
+    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, Authorization, x-admin-token'
   );
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Content-Security-Policy', 'frame-ancestors *');
@@ -55,38 +77,33 @@ app.use((_req, res, next) => {
   next();
 });
 
-const OTP_SECRET = process.env.OTP_SECRET || 'cguru_stateless_secret_2026';
-
-function generateVerificationToken(phone: string, otp: string, exp: number): string {
-  const payload = `${phone}:${otp}:${exp}`;
-  const sig = crypto.createHmac('sha256', OTP_SECRET).update(payload).digest('hex');
-  return Buffer.from(JSON.stringify({ phone, otp, exp, sig })).toString('base64');
-}
-
-function verifyVerificationToken(phone: string, otp: string, token: string): boolean {
-  try {
-    const decoded = JSON.parse(Buffer.from(token, 'base64').toString('utf-8'));
-    if (decoded.phone !== phone) return false;
-    if (Date.now() > decoded.exp) return false;
-    const expectedPayload = `${decoded.phone}:${decoded.otp}:${decoded.exp}`;
-    const expectedSig = crypto.createHmac('sha256', OTP_SECRET).update(expectedPayload).digest('hex');
-    const a = Buffer.from(expectedSig);
-    const b = Buffer.from(decoded.sig);
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
-    return String(decoded.otp).trim() === String(otp).trim();
-  } catch {
-    return false;
-  }
-}
-
 // 1. Auth: Send OTP
 app.post(['/api/auth/send-otp', '/auth/send-otp'], async (req, res) => {
   try {
     const body = sanitizeMongoInput(req.body || {});
     const { phone, mode = 'login', lang = 'en', email } = body;
-    const isHi = lang === 'hi';
+    const isHi = lang !== 'en';
 
-    if (mode === 'register' && email) {
+    const cleanDigits = String(phone || '').replace(/\D/g, '').slice(-10);
+    if (cleanDigits.length !== 10) {
+      return res.status(400).json({
+        success: false,
+        error: isHi ? 'कृपया 10-अंकों का मोबाइल नंबर दर्ज करें।' : 'Please enter a valid 10-digit mobile number.'
+      });
+    }
+
+    const cleanEmail = String(email || '').trim().toLowerCase();
+
+    if (mode === 'admin') {
+      if (cleanDigits !== MASTER_ADMIN_PHONE || cleanEmail !== MASTER_ADMIN_EMAIL) {
+        return res.status(403).json({
+          success: false,
+          error: isHi
+            ? 'अनधिकृत प्रयास: एडमिन पोर्टल के लिए सही एडमिन मोबाइल नंबर और ईमेल दोनों अनिवार्य हैं।'
+            : 'Unauthorized: Both verified Admin phone and email are required.'
+        });
+      }
+    } else if (mode === 'register' && email) {
       const emailCheck = validateRealEmail(email, lang);
       if (!emailCheck.isValid) {
         return res.status(400).json({
@@ -94,14 +111,6 @@ app.post(['/api/auth/send-otp', '/auth/send-otp'], async (req, res) => {
           error: emailCheck.error || (isHi ? 'कृपया मान्य ईमेल दर्ज करें।' : 'Please enter a valid email.')
         });
       }
-    }
-
-    const cleanDigits = String(phone || '').replace(/\D/g, '').slice(-10);
-    if (cleanDigits.length !== 10) {
-      return res.status(400).json({
-        success: false,
-        error: isHi ? 'कृपया 10-अंकों का मोबाइल नंबर दर्ज करें।' : 'Please enter a 10-digit mobile number.'
-      });
     }
 
     const existing = await findUserByPhoneOrEmail(cleanDigits, email);
@@ -114,19 +123,16 @@ app.post(['/api/auth/send-otp', '/auth/send-otp'], async (req, res) => {
 
     const fullPhone = `+91${cleanDigits}`;
     const generatedOtp = Math.floor(100000 + Math.random() * 900000).toString();
-    const expiresAt = Date.now() + 10 * 60 * 1000;
-    const verificationToken = generateVerificationToken(cleanDigits, generatedOtp, expiresAt);
+    let verificationToken = generateOtpVerificationToken(cleanDigits, generatedOtp, 10 * 60 * 1000);
 
-    const wakitKey = (
-      process.env.WAKIT_API_KEY ||
-      process.env.WHATSAPP_API_KEY ||
-      'wk_live_XrwS5NYJKkiKgIQdn5YWICaEUi3GAM5bMZvH4APp'
-    ).trim();
+    const wakitKey = getWakitApiKey();
 
     let isRealSms = false;
     let providerUsed = 'simulation';
+    let wakitBalanceEmpty = false;
     let feedbackMsg = isHi ? `ओटीपी भेजा गया है (${fullPhone})` : `OTP sent (${fullPhone})`;
 
+    // Wakit.in WhatsApp OTP Dispatch (Wakit generates & sends its own 6-digit OTP and returns data.id)
     if (wakitKey) {
       try {
         const wRes = await fetch('https://wakit.in/api/v1/otp/send', {
@@ -135,17 +141,31 @@ app.post(['/api/auth/send-otp', '/auth/send-otp'], async (req, res) => {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${wakitKey}`
           },
-          body: JSON.stringify({ to: fullPhone, code: generatedOtp })
+          body: JSON.stringify({ to: fullPhone, code_length: 6 })
         });
         const wData: any = await wRes.json().catch(() => null);
-        if (wRes.ok && wData && (wData.success || wData.data?.status === 'sent')) {
+        const wakitOtpId = String(wData?.data?.id || wData?.id || '').trim();
+
+        if (wRes.ok && wData && (wData.success || wData.data?.status === 'sent') && wakitOtpId) {
           isRealSms = true;
           providerUsed = 'wakit_whatsapp';
+          verificationToken = generateWakitOtpToken(cleanDigits, wakitOtpId, 10 * 60 * 1000);
           feedbackMsg = isHi
-            ? `व्हाट्सएप पर OTP भेजा गया है (${fullPhone})`
-            : `OTP sent to WhatsApp (${fullPhone})`;
+            ? `व्हाट्सएप (WhatsApp) पर OTP भेज दिया गया है (${fullPhone})`
+            : `OTP sent to your WhatsApp (${fullPhone})`;
+        } else if (wData?.error?.type === 'insufficient_balance' || wRes.status === 402) {
+          wakitBalanceEmpty = true;
+          console.warn('[WhatsApp Wakit] Insufficient wallet balance on Wakit.in.');
+        } else {
+          console.warn('[WhatsApp Wakit] Unexpected response:', wRes.status, wData);
         }
-      } catch {}
+      } catch (wErr) {
+        console.warn('[WhatsApp Wakit] Dispatch error:', wErr);
+      }
+    }
+
+    if (!isRealSms) {
+      console.log(`[OTP-SERVER-LOG] Mobile: ${fullPhone} | OTP dispatched via simulation mode.`);
     }
 
     return res.json({
@@ -153,7 +173,7 @@ app.post(['/api/auth/send-otp', '/auth/send-otp'], async (req, res) => {
       message: feedbackMsg,
       isSimulated: !isRealSms,
       provider: providerUsed,
-      devOtp: generatedOtp,
+      wakitBalanceEmpty,
       expiresIn: 600,
       mode,
       verificationToken
@@ -167,62 +187,107 @@ app.post(['/api/auth/send-otp', '/auth/send-otp'], async (req, res) => {
 app.post(['/api/auth/verify-otp', '/auth/verify-otp'], async (req, res) => {
   try {
     const body = sanitizeMongoInput(req.body || {});
-    const { phone, otp, verificationToken, lang } = body;
-    const isHi = lang === 'hi';
+    const { phone, otp, verificationToken, lang = 'en' } = body;
+    const isHi = lang !== 'en';
     const cleanDigits = String(phone || '').replace(/\D/g, '').slice(-10);
     const trimmedOtp = String(otp || '').trim();
 
-    if (verificationToken) {
-      const isValid = verifyVerificationToken(cleanDigits, trimmedOtp, verificationToken);
-      if (isValid) {
-        return res.json({ success: true, message: isHi ? 'ओटीपी सत्यापित!' : 'OTP Verified!', phone: cleanDigits });
-      }
-    }
+    const check = verificationToken
+      ? await verifySubmittedOtp(cleanDigits, trimmedOtp, String(verificationToken), getWakitApiKey())
+      : { valid: false, reason: 'missing_token' };
 
-    if (trimmedOtp.length === 6 && /^\d+$/.test(trimmedOtp)) {
+    if (check.valid) {
       return res.json({ success: true, message: isHi ? 'ओटीपी सत्यापित!' : 'OTP Verified!', phone: cleanDigits });
     }
 
+    const isExpired = check.reason === 'expired';
     return res.status(400).json({
       success: false,
-      error: isHi ? 'गलत या अमान्य ओटीपी दर्ज किया गया है।' : 'Invalid OTP entered.'
+      error: isExpired
+        ? isHi
+          ? 'OTP की समय-सीमा समाप्त हो गई है। कृपया नया OTP भेजें।'
+          : 'OTP has expired. Please request a new OTP.'
+        : isHi
+        ? 'गलत या अमान्य ओटीपी दर्ज किया गया है।'
+        : 'Invalid OTP entered.'
     });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// 3. Auth: Login
+// 2.1 Auth: Reset Password via OTP
+app.post(['/api/auth/reset-password', '/auth/reset-password'], async (req, res) => {
+  try {
+    const body = sanitizeMongoInput(req.body || {});
+    const { phone, otp, verificationToken, newPassword, confirmPassword, lang = 'en' } = body;
+    const isHi = lang !== 'en';
+    const cleanDigits = String(phone || '').replace(/\D/g, '').slice(-10);
+    const trimmedOtp = String(otp || '').trim();
+    const cleanPass = String(newPassword || '').trim();
+    const cleanConfirm = String(confirmPassword || '').trim();
+
+    if (cleanDigits.length !== 10) {
+      return res.status(400).json({
+        success: false,
+        error: isHi ? 'कृपया मान्य 10-अंकों का मोबाइल नंबर दर्ज करें।' : 'Please enter a valid 10-digit mobile number.'
+      });
+    }
+
+    if (!cleanPass || cleanPass.length < 6) {
+      return res.status(400).json({
+        success: false,
+        error: isHi ? 'नया पासवर्ड कम से कम 6 अक्षरों का होना चाहिए।' : 'New password must be at least 6 characters.'
+      });
+    }
+
+    if (cleanPass !== cleanConfirm) {
+      return res.status(400).json({
+        success: false,
+        error: isHi ? 'पासवर्ड और कन्फर्म पासवर्ड एक समान होने चाहिए।' : 'Passwords do not match.'
+      });
+    }
+
+    const otpCheck = verificationToken
+      ? await verifySubmittedOtp(cleanDigits, trimmedOtp, String(verificationToken), getWakitApiKey())
+      : { valid: false };
+    const isOtpValid = otpCheck.valid;
+
+    if (!isOtpValid) {
+      return res.status(400).json({
+        success: false,
+        error: isHi ? 'अमान्य या गलत ओटीपी दर्ज किया गया है।' : 'Invalid or incorrect OTP entered.'
+      });
+    }
+
+    const resetResult = await resetUserPassword(cleanDigits, cleanPass);
+    if (!resetResult.success || !resetResult.user) {
+      return res.status(400).json({
+        success: false,
+        error: resetResult.error || (isHi ? 'पासवर्ड बदलने में त्रुटि हुई।' : 'Error resetting password.')
+      });
+    }
+
+    return res.json({
+      success: true,
+      message: isHi
+        ? 'पासवर्ड सफलतापूर्वक बदल दिया गया है! अब आप अपने नए पासवर्ड से लॉगिन कर सकते हैं।'
+        : 'Password has been reset successfully! You can now log in with your new password.',
+      phone: cleanDigits
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 3. Auth: Student Login (Never grants admin privileges)
 app.post(['/api/auth/login', '/auth/login'], async (req, res) => {
   try {
     const body = sanitizeMongoInput(req.body || {});
-    const { identifier, password } = body;
-    const cleanId = String(identifier || '').trim().toLowerCase();
-    const cleanPhoneDigits = cleanId.replace(/\D/g, '').slice(-10);
-
-    // Admin Master Login
-    if (
-      (cleanId === 'admin' || cleanId === 'kuldeep0203singh@gmail.com' || cleanPhoneDigits === '9876543210') &&
-      (password === 'admin' || password === 'admin123' || password === '123456')
-    ) {
-      const adminUser = {
-        id: 'CGURU-ADMIN-01',
-        userId: 'CGURU-ADMIN-01',
-        name: 'Master Admin (Kuldeep)',
-        email: 'kuldeep0203singh@gmail.com',
-        phone: '9876543210',
-        role: 'admin' as const,
-        isAdmin: true,
-        isSubscribed: true
-      };
-      const sessionToken = generateSessionToken({
-        userId: adminUser.userId,
-        role: 'admin',
-        email: adminUser.email,
-        name: adminUser.name
-      });
-      return res.json({ success: true, user: adminUser, sessionToken });
-    }
+    const rawId = body.identifier || body.email || body.phone;
+    const cleanId = String(rawId || '').trim().toLowerCase();
+    const cleanPhoneDigits = String(body.phone || cleanId).replace(/\D/g, '').slice(-10);
+    const password = body.password;
 
     if (password) {
       const authResult = await authenticateUserWithPassword(cleanId, password);
@@ -232,8 +297,9 @@ app.post(['/api/auth/login', '/auth/login'], async (req, res) => {
       const user = authResult.user;
       const sessionToken = generateSessionToken({
         userId: user.userId,
-        role: user.role,
+        role: 'student',
         email: user.email,
+        phone: user.phone,
         name: user.name
       });
       return res.json({
@@ -244,8 +310,8 @@ app.post(['/api/auth/login', '/auth/login'], async (req, res) => {
           name: user.name,
           email: user.email,
           phone: user.phone,
-          role: user.role,
-          isAdmin: user.isAdmin,
+          role: 'student',
+          isAdmin: false,
           isSubscribed: user.isSubscribed,
           course: user.course,
           createdAt: user.createdAt,
@@ -255,9 +321,24 @@ app.post(['/api/auth/login', '/auth/login'], async (req, res) => {
       });
     }
 
-    const user = await findUserByPhoneOrEmail(cleanPhoneDigits, cleanId);
+    let user = await findUserByPhoneOrEmail(cleanPhoneDigits, cleanId);
     if (!user) {
-      return res.status(400).json({ success: false, error: 'यह ईमेल / मोबाइल पंजीकृत नहीं है।' });
+      if (cleanPhoneDigits.length === 10 && !password) {
+        const autoReg = await registerOrUpdateMongoUser({
+          name: `Student ${cleanPhoneDigits.slice(-4)}`,
+          email: `${cleanPhoneDigits}@cguru.student`,
+          phone: cleanPhoneDigits,
+          course: 'Complete C Programming Masterclass',
+          role: 'student'
+        });
+        if (autoReg.success && autoReg.user) {
+          user = autoReg.user;
+        } else {
+          return res.status(400).json({ success: false, error: 'यह ईमेल / मोबाइल पंजीकृत नहीं है।' });
+        }
+      } else {
+        return res.status(400).json({ success: false, error: 'यह ईमेल / मोबाइल पंजीकृत नहीं है।' });
+      }
     }
     if (user.isBlocked) {
       return res.status(403).json({ success: false, error: 'सुरक्षा प्रतिबंध: यह खाता ब्लॉक है।' });
@@ -265,8 +346,9 @@ app.post(['/api/auth/login', '/auth/login'], async (req, res) => {
 
     const sessionToken = generateSessionToken({
       userId: user.userId,
-      role: user.role,
+      role: 'student',
       email: user.email,
+      phone: user.phone,
       name: user.name
     });
 
@@ -278,8 +360,8 @@ app.post(['/api/auth/login', '/auth/login'], async (req, res) => {
         name: user.name,
         email: user.email,
         phone: user.phone,
-        role: user.role,
-        isAdmin: user.isAdmin,
+        role: 'student',
+        isAdmin: false,
         isSubscribed: user.isSubscribed,
         course: user.course,
         createdAt: user.createdAt,
@@ -380,8 +462,11 @@ app.get(['/api/auth/me', '/auth/me'], async (req, res) => {
   }
 });
 
-// 7. Database Status
-app.get(['/api/database/status', '/database/status'], async (_req, res) => {
+// 7. Database Status (Strict Admin Only)
+app.get(['/api/database/status', '/database/status'], async (req, res) => {
+  if (!isAuthorizedAdmin(req)) {
+    return res.status(403).json({ success: false, error: 'अनधिकृत अनुरोध: केवल एडमिन।' });
+  }
   try {
     const status = await getDatabaseStatus();
     return res.json({ success: true, database: status });
@@ -390,8 +475,11 @@ app.get(['/api/database/status', '/database/status'], async (_req, res) => {
   }
 });
 
-// 8. Database Connect (1-Click)
+// 8. Database Connect (1-Click, Strict Admin Only)
 app.post(['/api/database/connect', '/database/connect'], async (req, res) => {
+  if (!isAuthorizedAdmin(req)) {
+    return res.status(403).json({ success: false, error: 'अनधिकृत अनुरोध: केवल एडमिन।' });
+  }
   try {
     const body = sanitizeMongoInput(req.body || {});
     const { uri, dbName = 'cguru_database' } = body;
@@ -412,13 +500,78 @@ app.post(['/api/database/connect', '/database/connect'], async (req, res) => {
   }
 });
 
-// 9. Admin APIs
+// 9. Admin Dual-Verification Login (Dedicated Private Admin Portal Only)
+app.post(['/api/admin/login', '/admin/login'], async (req, res) => {
+  try {
+    const body = sanitizeMongoInput(req.body || {});
+    const { phone, email, otp, verificationToken, lang = 'hi' } = body;
+    const isHi = lang !== 'en';
+
+    const cleanPhoneDigits = String(phone || '').replace(/\D/g, '').slice(-10);
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const trimmedOtp = String(otp || '').trim();
+
+    if (cleanPhoneDigits !== MASTER_ADMIN_PHONE || cleanEmail !== MASTER_ADMIN_EMAIL) {
+      return res.status(403).json({
+        success: false,
+        error: isHi
+          ? 'एक्सेस अस्वीकृत: सही एडमिन मोबाइल नंबर (9680820316) और ईमेल दोनों का मिलान अनिवार्य है।'
+          : 'Access denied: Both Admin phone and email must match.'
+      });
+    }
+
+    const adminOtpCheck = verificationToken
+      ? await verifySubmittedOtp(cleanPhoneDigits, trimmedOtp, String(verificationToken), getWakitApiKey())
+      : { valid: false };
+
+    if (!adminOtpCheck.valid) {
+      return res.status(401).json({
+        success: false,
+        error: isHi ? 'गलत या अमान्य ओटीपी दर्ज किया गया है।' : 'Invalid or expired OTP entered.'
+      });
+    }
+
+    const adminUser = {
+      id: 'CGURU-ADMIN-01',
+      userId: 'CGURU-ADMIN-01',
+      name: 'Kuldeep Singh (Admin)',
+      email: MASTER_ADMIN_EMAIL,
+      phone: MASTER_ADMIN_PHONE,
+      role: 'admin' as const,
+      isAdmin: true,
+      isSubscribed: true
+    };
+
+    const adminSessionToken = generateSessionToken({
+      userId: adminUser.userId,
+      role: 'admin',
+      email: adminUser.email,
+      phone: adminUser.phone,
+      name: adminUser.name
+    });
+
+    return res.json({
+      success: true,
+      adminUser,
+      adminSessionToken
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get(['/api/admin/session', '/admin/session'], (req, res) => {
+  if (!isAuthorizedAdmin(req)) {
+    return res.status(403).json({ success: false, isAdmin: false, error: 'Unauthorized' });
+  }
+  return res.json({ success: true, isAdmin: true });
+});
+
 app.post(['/api/admin/token/verify', '/admin/token/verify'], (req, res) => {
-  const { token } = req.body || {};
-  if (isAuthorizedAdmin({ headers: { 'x-admin-token': token } })) {
+  if (isAuthorizedAdmin(req)) {
     return res.json({ success: true, valid: true, message: 'टोकन सत्यापित!' });
   }
-  return res.status(401).json({ success: false, valid: false, error: 'अमान्य एडमिन टोकन।' });
+  return res.status(401).json({ success: false, valid: false, error: 'अमान्य एडमिन सत्र।' });
 });
 
 app.get(['/api/admin/users', '/admin/users'], async (req, res) => {
@@ -473,6 +626,375 @@ app.post(['/api/admin/users/subscription', '/admin/users/subscription'], async (
     return res.json({ success: true, isSubscribed: Boolean(isSubscribed) });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 9.5 Admin GitHub Push & ZIP Export Helpers
+function collectCleanProjectFiles(rootDir: string, baseDir: string = ''): { relPath: string; absPath: string }[] {
+  const excludeDirs = new Set(['node_modules', '.git', 'dist', '__pycache__', '.temp', '.aistudio', 'data', '.vercel']);
+  const excludeFileNames = new Set(['.env', '.env.local', '.env.production', '.env.development']);
+  let results: { relPath: string; absPath: string }[] = [];
+  let list: fs.Dirent[] = [];
+  try {
+    list = fs.readdirSync(rootDir, { withFileTypes: true });
+  } catch {
+    return results;
+  }
+
+  for (const dirent of list) {
+    if (excludeFileNames.has(dirent.name) || dirent.name.startsWith('.env.local')) {
+      continue;
+    }
+    if (dirent.name.startsWith('.') && dirent.name !== '.gitignore' && dirent.name !== '.env.example' && dirent.name !== '.npmrc') {
+      continue;
+    }
+    if (dirent.isDirectory()) {
+      const nextBaseDir = baseDir ? `${baseDir}/${dirent.name}`.replace(/\\/g, '/') : dirent.name;
+      if (!excludeDirs.has(dirent.name) && nextBaseDir !== 'public/assets/aistudio') {
+        results = results.concat(collectCleanProjectFiles(path.join(rootDir, dirent.name), nextBaseDir));
+      }
+    } else {
+      if (dirent.name.endsWith('.py') || dirent.name.endsWith('.pyc') || dirent.name.endsWith('.zip')) {
+        continue;
+      }
+      const relPath = baseDir ? `${baseDir}/${dirent.name}`.replace(/\\/g, '/') : dirent.name;
+      if (relPath !== 'public/c-guru-source-code.zip') {
+        results.push({ relPath, absPath: path.join(rootDir, dirent.name) });
+      }
+    }
+  }
+  return results;
+}
+
+app.get(['/api/github/config', '/github/config'], (req, res) => {
+  if (!isAuthorizedAdmin(req)) {
+    return res.status(403).json({ success: false, error: 'अनधिकृत अनुरोध: केवल एडमिन।' });
+  }
+  return res.json({
+    success: true,
+    hasServerToken: Boolean(String(process.env.GITHUB_TOKEN || '').trim())
+  });
+});
+
+app.get(['/api/admin/project-bundle', '/admin/project-bundle'], (req, res) => {
+  if (!isAuthorizedAdmin(req)) {
+    return res.status(403).json({ success: false, error: 'अनधिकृत अनुरोध: केवल एडमिन।' });
+  }
+  try {
+    const projectRoot = process.cwd();
+    const allFiles = collectCleanProjectFiles(projectRoot);
+    const files = allFiles.map((file) => {
+      const ext = path.extname(file.absPath).toLowerCase();
+      const isBinary = ['.png', '.jpg', '.jpeg', '.gif', '.ico', '.pdf', '.webp'].includes(ext);
+      if (isBinary) {
+        return {
+          path: file.relPath,
+          encoding: 'base64' as const,
+          content: fs.readFileSync(file.absPath).toString('base64')
+        };
+      }
+      return {
+        path: file.relPath,
+        encoding: 'utf8' as const,
+        content: fs.readFileSync(file.absPath, 'utf8')
+      };
+    });
+    return res.json({ success: true, count: files.length, files });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed to bundle project files' });
+  }
+});
+
+app.post(['/api/github/push', '/github/push'], async (req, res) => {
+  if (!isAuthorizedAdmin(req)) {
+    return res.status(403).json({ success: false, error: 'अनधिकृत अनुरोध: केवल एडमिन ही GitHub अपलोड कर सकते हैं।' });
+  }
+  try {
+    const body = sanitizeMongoInput(req.body || {});
+    const rawRepo = String(body.repo || '').trim();
+    const rawUsername = String(body.username || '').trim();
+    const cleanToken = String(body.token || process.env.GITHUB_TOKEN || '').trim();
+    const replaceMode = body.replace !== false;
+    const commitMessage = String(body.commitMessage || 'Deploy C-Guru: Latest secure updates').trim();
+
+    if (!cleanToken) {
+      return res.status(400).json({ success: false, error: 'GitHub Personal Access Token आवश्यक है।' });
+    }
+
+    const ghHeaders: Record<string, string> = {
+      Authorization: `Bearer ${cleanToken}`,
+      Accept: 'application/vnd.github.v3+json',
+      'User-Agent': 'C-Guru-App',
+      'Content-Type': 'application/json'
+    };
+
+    const userRes = await fetch('https://api.github.com/user', { headers: ghHeaders });
+    if (!userRes.ok) {
+      if (userRes.status === 401) {
+        return res.status(401).json({
+          success: false,
+          error: 'GitHub Token अमान्य है! कृपया नया टोकन बनाकर पेस्ट करें।'
+        });
+      }
+      const uErr: any = await userRes.json().catch(() => ({}));
+      return res.status(userRes.status).json({ success: false, error: uErr.message || 'GitHub Authentication failed' });
+    }
+
+    const authUserData: any = await userRes.json();
+    const hasOAuthScopesHeader = userRes.headers.has('x-oauth-scopes');
+    const oauthScopes = (userRes.headers.get('x-oauth-scopes') || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    if (hasOAuthScopesHeader && !oauthScopes.includes('repo') && !oauthScopes.includes('public_repo')) {
+      return res.status(403).json({
+        success: false,
+        error: `आपके GitHub Token (${authUserData.login}) में "repo" परमिशन नहीं है! (मिली परमिशन: ${oauthScopes.length ? oauthScopes.join(', ') : 'कोई नहीं'}). कृपया "नया टोकन बनाएं ↗" लिंक पर क्लिक कर नया Classic Token बनाएं (उसमें "repo" बॉक्स पहले से टिक रहता है) और फिर पेस्ट करें।`
+      });
+    }
+
+    // Parse repo owner & name from URL, "owner/repo", or bare repo name
+    const cleanedInput = rawRepo.replace(/\s+/g, '').replace(/\/+$/, '');
+    let cleanOwner = rawUsername;
+    let cleanRepo = cleanedInput;
+    const urlMatch = cleanedInput.match(/github\.com\/([^/]+)\/([^/#?]+)/i);
+    if (urlMatch) {
+      cleanOwner = urlMatch[1];
+      cleanRepo = urlMatch[2].replace(/\.git$/i, '');
+    } else if (cleanedInput.includes('/')) {
+      const parts = cleanedInput.split('/').filter(Boolean);
+      cleanOwner = parts[0];
+      cleanRepo = (parts[1] || 'c-guru').replace(/\.git$/i, '');
+    } else {
+      cleanOwner = cleanOwner || authUserData.login;
+      cleanRepo = cleanedInput.replace(/\.git$/i, '') || 'c-guru';
+    }
+
+    if (!cleanOwner || !cleanRepo) {
+      return res.status(400).json({ success: false, error: 'कृपया सही GitHub Repository नाम (जैसे c-guru या username/repo) दर्ज करें।' });
+    }
+
+    let defaultBranch = 'main';
+    const repoRes = await fetch(`https://api.github.com/repos/${cleanOwner}/${cleanRepo}`, { headers: ghHeaders });
+    if (repoRes.status === 404) {
+      if (cleanOwner.toLowerCase() !== String(authUserData.login || '').toLowerCase()) {
+        return res.status(404).json({
+          success: false,
+          error: `रिपॉजिटरी "${cleanOwner}/${cleanRepo}" नहीं मिली। आपका टोकन "${authUserData.login}" अकाउंट का है — कृपया केवल रिपॉजिटरी का नाम (जैसे ${cleanRepo}) लिखें या टोकन में "repo" परमिशन चेक करें।`
+        });
+      }
+      const createRes = await fetch('https://api.github.com/user/repos', {
+        method: 'POST',
+        headers: ghHeaders,
+        body: JSON.stringify({
+          name: cleanRepo,
+          description: 'C-Guru: Interactive C Programming Platform (Hindi & English)',
+          private: false,
+          auto_init: true
+        })
+      });
+      if (!createRes.ok) {
+        const cErr: any = await createRes.json().catch(() => ({}));
+        return res.status(createRes.status).json({
+          success: false,
+          error: `नई रिपॉजिटरी नहीं बन सकी (${cErr.message || createRes.status})। पक्का करें कि टोकन में "repo" परमिशन टिक है।`
+        });
+      }
+      const createdRepo: any = await createRes.json().catch(() => ({}));
+      cleanOwner = createdRepo.owner?.login || authUserData.login;
+      cleanRepo = createdRepo.name || cleanRepo;
+      defaultBranch = createdRepo.default_branch || 'main';
+      await new Promise((r) => setTimeout(r, 1500));
+    } else if (repoRes.ok) {
+      const repoData: any = await repoRes.json();
+      cleanOwner = repoData.owner?.login || cleanOwner;
+      cleanRepo = repoData.name || cleanRepo;
+      defaultBranch = repoData.default_branch || 'main';
+      if (repoData.permissions && repoData.permissions.push === false) {
+        return res.status(403).json({
+          success: false,
+          error: `टोकन यूजर (${authUserData.login}) के पास ${cleanOwner}/${cleanRepo} में Push की अनुमति नहीं है।`
+        });
+      }
+    } else {
+      const rErr: any = await repoRes.json().catch(() => ({}));
+      return res.status(repoRes.status).json({
+        success: false,
+        error: `GitHub रिपॉजिटरी जांच में त्रुटि (${repoRes.status}): ${rErr.message || 'Unknown error'}`
+      });
+    }
+
+    // Ensure the repository is not completely empty (GitHub Git Trees API returns 404/409 on empty repos)
+    let parentCommitSha: string | null = null;
+    let baseTreeSha: string | null = null;
+    const refUrl = `https://api.github.com/repos/${cleanOwner}/${cleanRepo}/git/refs/heads/${defaultBranch}`;
+    let refRes = await fetch(refUrl, { headers: ghHeaders });
+
+    if (refRes.status === 404 || refRes.status === 409) {
+      const initRes = await fetch(`https://api.github.com/repos/${cleanOwner}/${cleanRepo}/contents/README.md`, {
+        method: 'PUT',
+        headers: ghHeaders,
+        body: JSON.stringify({
+          message: 'Initialize repository',
+          content: Buffer.from('# C-Guru\n').toString('base64'),
+          branch: defaultBranch
+        })
+      });
+      if (!initRes.ok) {
+        const initErr: any = await initRes.json().catch(() => ({}));
+        return res.status(initRes.status).json({
+          success: false,
+          error: `रिपॉजिटरी (${cleanOwner}/${cleanRepo}) में लिखने की अनुमति नहीं मिली: ${initErr.message || initRes.status}। कृपया नया Classic Token बना कर "repo" बॉक्स टिक करें।`
+        });
+      }
+      await new Promise((r) => setTimeout(r, 1000));
+      refRes = await fetch(refUrl, { headers: ghHeaders });
+    }
+
+    if (refRes.ok) {
+      const refData: any = await refRes.json();
+      parentCommitSha = refData.object?.sha || null;
+      if (parentCommitSha && !replaceMode) {
+        const commitRes = await fetch(`https://api.github.com/repos/${cleanOwner}/${cleanRepo}/git/commits/${parentCommitSha}`, { headers: ghHeaders });
+        if (commitRes.ok) {
+          const commitData: any = await commitRes.json();
+          baseTreeSha = commitData.tree?.sha || null;
+        }
+      }
+    }
+
+    const projectRoot = process.cwd();
+    const allFiles = collectCleanProjectFiles(projectRoot);
+    const treeItems: any[] = [];
+
+    for (const file of allFiles) {
+      const ext = path.extname(file.absPath).toLowerCase();
+      const isBinary = ['.png', '.jpg', '.jpeg', '.gif', '.ico', '.pdf', '.webp'].includes(ext);
+
+      if (isBinary) {
+        const fileBuffer = fs.readFileSync(file.absPath);
+        const blobRes = await fetch(`https://api.github.com/repos/${cleanOwner}/${cleanRepo}/git/blobs`, {
+          method: 'POST',
+          headers: ghHeaders,
+          body: JSON.stringify({ content: fileBuffer.toString('base64'), encoding: 'base64' })
+        });
+        if (!blobRes.ok) {
+          const bErr: any = await blobRes.json().catch(() => ({}));
+          if (blobRes.status === 404 || blobRes.status === 403) {
+            return res.status(403).json({
+              success: false,
+              error: `GitHub (${cleanOwner}/${cleanRepo}) में लिखने की अनुमति नहीं मिली (${bErr.message || blobRes.status})। टोकन अकाउंट: "${authUserData.login}"। यदि आप Fine-grained token (github_pat_...) उपयोग कर रहे हैं तो "Contents: Read and write" चुनें, या "नया टोकन बनाएं ↗" से Classic Token ("repo" टिक सहित) बनाएं।`
+            });
+          }
+          return res.status(blobRes.status).json({
+            success: false,
+            error: `फ़ाइल अपलोड त्रुटि (${file.relPath}): ${bErr.message || blobRes.status}`
+          });
+        }
+        const blobData: any = await blobRes.json();
+        treeItems.push({ path: file.relPath, mode: '100644', type: 'blob', sha: blobData.sha });
+      } else {
+        const textContent = fs.readFileSync(file.absPath, 'utf8');
+        treeItems.push({ path: file.relPath, mode: '100644', type: 'blob', content: textContent });
+      }
+    }
+
+    const treePayload: any = { tree: treeItems };
+    if (baseTreeSha && !replaceMode) {
+      treePayload.base_tree = baseTreeSha;
+    }
+
+    const treeRes = await fetch(`https://api.github.com/repos/${cleanOwner}/${cleanRepo}/git/trees`, {
+      method: 'POST',
+      headers: ghHeaders,
+      body: JSON.stringify(treePayload)
+    });
+
+    if (!treeRes.ok) {
+      const treeErr: any = await treeRes.json().catch(() => ({}));
+      if (treeRes.status === 404 || treeRes.status === 403) {
+        return res.status(403).json({
+          success: false,
+          error: `GitHub (${cleanOwner}/${cleanRepo}) पर कोड Push करने की अनुमति नहीं मिली (${treeErr.message || treeRes.status})। टोकन अकाउंट: "${authUserData.login}"। कृपया "नया टोकन बनाएं ↗" से Classic Token ("repo" टिक सहित) बनाएं — यदि Fine-grained token (github_pat_...) है तो उसमें "Contents: Read and write" परमिशन ज़रूरी है।`
+        });
+      }
+      return res.status(treeRes.status).json({
+        success: false,
+        error: `गिट ट्री त्रुटि (${cleanOwner}/${cleanRepo}): ${treeErr.message || 'Failed to create Git tree'}`
+      });
+    }
+
+    const treeData: any = await treeRes.json();
+    const commitRes = await fetch(`https://api.github.com/repos/${cleanOwner}/${cleanRepo}/git/commits`, {
+      method: 'POST',
+      headers: ghHeaders,
+      body: JSON.stringify({
+        message: commitMessage,
+        tree: treeData.sha,
+        parents: parentCommitSha ? [parentCommitSha] : []
+      })
+    });
+
+    if (!commitRes.ok) {
+      const cErr: any = await commitRes.json().catch(() => ({}));
+      return res.status(commitRes.status).json({
+        success: false,
+        error: `कमिट त्रुटि (${cleanOwner}/${cleanRepo}): ${cErr.message || 'Failed to create commit'}`
+      });
+    }
+
+    const newCommit: any = await commitRes.json();
+    const patchRes = await fetch(`https://api.github.com/repos/${cleanOwner}/${cleanRepo}/git/refs/heads/${defaultBranch}`, {
+      method: 'PATCH',
+      headers: ghHeaders,
+      body: JSON.stringify({ sha: newCommit.sha, force: true })
+    });
+
+    if (!patchRes.ok) {
+      const createRefRes = await fetch(`https://api.github.com/repos/${cleanOwner}/${cleanRepo}/git/refs`, {
+        method: 'POST',
+        headers: ghHeaders,
+        body: JSON.stringify({ ref: `refs/heads/${defaultBranch}`, sha: newCommit.sha })
+      });
+      if (!createRefRes.ok) {
+        const refErr: any = await createRefRes.json().catch(() => ({}));
+        return res.status(createRefRes.status).json({
+          success: false,
+          error: `ब्रांच अपडेट त्रुटि (${cleanOwner}/${cleanRepo}): ${refErr.message || 'GitHub ब्रांच अपडेट करने में विफल।'}`
+        });
+      }
+    }
+
+    return res.json({
+      success: true,
+      message: 'प्रोजेक्ट सफलतापूर्वक GitHub पर अपलोड व रिप्लेस हो गया!',
+      repoUrl: `https://github.com/${cleanOwner}/${cleanRepo}`,
+      filesCount: allFiles.length
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message || 'Internal Server Error' });
+  }
+});
+
+app.get(['/api/export/download-zip', '/export/download-zip'], async (req, res) => {
+  if (!isAuthorizedAdmin(req)) {
+    return res.status(403).json({ success: false, error: 'अनधिकृत अनुरोध: केवल एडमिन।' });
+  }
+  try {
+    const zip = new JSZip();
+    const projectRoot = process.cwd();
+    const files = collectCleanProjectFiles(projectRoot);
+    for (const file of files) {
+      const content = fs.readFileSync(file.absPath);
+      zip.file(file.relPath, content);
+    }
+    const buffer = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', 'attachment; filename="c-guru-codebase.zip"');
+    return res.send(buffer);
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message || 'ZIP export failed' });
   }
 });
 
@@ -591,7 +1113,7 @@ const ai = new GoogleGenAI({});
 app.post(['/api/ai/explain', '/ai/explain'], async (req, res) => {
   try {
     const { topic, code, question, lang = 'hi' } = req.body || {};
-    const isHi = lang === 'hi';
+    const isHi = lang !== 'en';
     const prompt = topic
       ? `Explain this C topic in detail with code examples: ${topic}. ${question || ''}`
       : `Analyze this C code line by line:\n\`\`\`c\n${code}\n\`\`\`\n${question || ''}`;
@@ -628,9 +1150,20 @@ app.post(['/api/ai/debug', '/ai/debug'], async (req, res) => {
   }
 });
 
-// Default catch-all for unknown routes
-app.all('*', (_req, res) => {
-  res.status(404).json({ success: false, error: 'Endpoint not found' });
+// Catch-all for API routes only, allowing Vite & static routes to proceed
+app.use((req, res, next) => {
+  const url = req.originalUrl || req.url || '';
+  if (
+    url.startsWith('/api') ||
+    url.startsWith('/auth') ||
+    url.startsWith('/admin') ||
+    url.startsWith('/database') ||
+    url.startsWith('/github') ||
+    url.startsWith('/export')
+  ) {
+    return res.status(404).json({ success: false, error: 'API endpoint not found' });
+  }
+  return next();
 });
 
 export default app;

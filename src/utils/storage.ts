@@ -1,62 +1,11 @@
 import { User, UserProgress } from '../types';
 import { C_TOPICS, MILESTONES } from '../data/cTopics';
 import { validateRealEmail } from './emailValidator';
+import { buildApiUrl } from './apiBase';
 
 const STORAGE_USERS_KEY = 'cguru_users_db';
 const STORAGE_ACTIVE_USER_KEY = 'cguru_active_user_session';
 const STORAGE_PROGRESS_PREFIX = 'cguru_progress_';
-
-export const ADMIN_USER: User = {
-  id: 'admin_kuldeep',
-  name: 'Kuldeep Singh (Admin)',
-  phone: '9876543210',
-  email: 'kuldeep0203singh@gmail.com',
-  password: 'admin123',
-  course: 'Complete C Programming Masterclass',
-  avatarSeed: 'admin_kuldeep',
-  createdAt: '2026-10-01',
-  goal: 'Master Administrator - Full Course & Platform Control',
-  role: 'admin',
-  isAdmin: true,
-  isSubscribed: true,
-  subscribedAt: '2026-10-01T00:00:00.000Z',
-  subscriptionExpiresAt: '2099-12-31T23:59:59.000Z',
-  subscriptionPlan: '⭐ Lifetime Super Admin Pass (All Courses Unlocked)',
-  transactionId: 'TXN_SUPERADMIN_LIFETIME'
-};
-
-const STORAGE_ADMIN_TOKEN_KEY = 'cguru_admin_secret_token';
-export const DEFAULT_ADMIN_TOKEN = 'CGURU_SUPER_ADMIN_SECURE_TOKEN_2026';
-
-export function getSavedAdminToken(): string {
-  try {
-    return localStorage.getItem(STORAGE_ADMIN_TOKEN_KEY) || DEFAULT_ADMIN_TOKEN;
-  } catch {
-    return DEFAULT_ADMIN_TOKEN;
-  }
-}
-
-export function saveAdminToken(token: string): void {
-  try {
-    localStorage.setItem(STORAGE_ADMIN_TOKEN_KEY, token.trim());
-  } catch {}
-}
-
-const DEFAULT_DEMO_USER: User = {
-  id: 'user_kuldeep_demo',
-  name: 'Kuldeep Singh',
-  phone: '9876543210',
-  email: 'kuldeep0203singh@gmail.com',
-  avatarSeed: 'kuldeep',
-  createdAt: '2026-10-01',
-  goal: 'Master C from scratch to advanced file handling and cracking coding tests',
-  role: 'admin',
-  isAdmin: true,
-  isSubscribed: true,
-  subscribedAt: '2026-10-01T00:00:00.000Z',
-  subscriptionExpiresAt: '2099-12-31T23:59:59.000Z',
-  subscriptionPlan: '⭐ Lifetime Super Admin Pass (All Features Unlocked)'
-};
 
 const DEFAULT_PROGRESS: UserProgress = {
   completedTopicIds: ['program-structure'],
@@ -85,26 +34,31 @@ export function cleanPhone(phone: string): string {
 
 export function getAllUsers(): User[] {
   try {
+    localStorage.removeItem('cguru_admin_secure_token');
     const raw = localStorage.getItem(STORAGE_USERS_KEY);
     if (!raw) {
-      localStorage.setItem(STORAGE_USERS_KEY, JSON.stringify([DEFAULT_DEMO_USER]));
-      return [DEFAULT_DEMO_USER];
+      return [];
     }
     const list: User[] = JSON.parse(raw);
-    return list;
+    return Array.isArray(list) ? list : [];
   } catch {
-    return [DEFAULT_DEMO_USER];
+    return [];
   }
 }
 
 export function getActiveUser(): User | null {
   try {
+    localStorage.removeItem('cguru_admin_secure_token');
     const raw = localStorage.getItem(STORAGE_ACTIVE_USER_KEY);
     if (!raw) {
       return null;
     }
     const parsed: User = JSON.parse(raw);
-    return parsed;
+    return {
+      ...parsed,
+      role: 'student',
+      isAdmin: false
+    };
   } catch {
     return null;
   }
@@ -125,7 +79,7 @@ export function registerUserWithCredentials(data: {
     if (!emailCheck.isValid) {
       return {
         success: false,
-        error: emailCheck.error || 'कृपया सही ईमेल आईडी दर्ज करें।'
+        error: emailCheck.error || 'कृपया असली और मान्य Gmail आईडी दर्ज करें।'
       };
     }
     const cleanEmail = emailCheck.cleanedEmail || data.email.trim().toLowerCase();
@@ -202,13 +156,6 @@ export function loginUserWithCredentials(
     });
 
     if (user) {
-      if (user.isBlocked) {
-        return {
-          success: false,
-          error: 'सुरक्षा अलर्ट: आपका खाता व्यवस्थापक (Admin) द्वारा ब्लॉक कर दिया गया है। एक्सेस प्रतिबंधित है।'
-        };
-      }
-
       // If user has a password, compare (case-sensitive or trimmed)
       if (user.password) {
         if (user.password.trim() !== inputPass) {
@@ -223,15 +170,6 @@ export function loginUserWithCredentials(
       return { success: true, user };
     }
 
-    // Check Admin login override if not in registered database
-    if (
-      (cleanId === 'admin' || cleanId === 'kuldeep0203singh@gmail.com' || cleanId === '9876543210') &&
-      (inputPass === 'admin' || inputPass === 'admin123' || inputPass === '123456')
-    ) {
-      const admin = loginAsAdmin();
-      return { success: true, user: admin };
-    }
-
     return { success: false, error: 'No account found with this Gmail / Mobile. Please register first.' };
   } catch (err) {
     return { success: false, error: 'Login failed. Please try again.' };
@@ -242,7 +180,6 @@ export function isPhoneRegistered(phone: string): boolean {
   try {
     const cleanP = cleanPhone(phone);
     if (!cleanP || cleanP.length < 8) return false;
-    if (cleanP === '9876543210') return true; // Master admin number
     const users = getAllUsers();
     return users.some(u => cleanPhone(u.phone) === cleanP);
   } catch {
@@ -263,23 +200,11 @@ export function loginUserWithPhoneOtp(
     const user = users.find(u => cleanPhone(u.phone) === cleanP);
 
     if (user) {
-      if (user.isBlocked) {
-        return {
-          success: false,
-          error: 'सुरक्षा अलर्ट: आपका खाता व्यवस्थापक (Admin) द्वारा ब्लॉक कर दिया गया है। एक्सेस प्रतिबंधित है।'
-        };
-      }
-      setActiveUser(user);
-      return { success: true, user };
+      const studentUser: User = { ...user, role: 'student', isAdmin: false };
+      setActiveUser(studentUser);
+      return { success: true, user: studentUser };
     }
 
-    // Admin override check
-    if (cleanP === '9876543210') {
-      const admin = loginAsAdmin();
-      return { success: true, user: admin };
-    }
-
-    // Number is NOT registered! Return error as explicitly requested by user
     return {
       success: false,
       error: 'Number is not registered'
@@ -313,7 +238,7 @@ export function registerUserWithPhoneOtp(
     if (!emailVal.isValid) {
       return {
         success: false,
-        error: emailVal.error || 'कृपया सही ईमेल आईडी दर्ज करें।'
+        error: emailVal.error || 'कृपया असली और मान्य Gmail आईडी दर्ज करें।'
       };
     }
     const cleanEmail = emailVal.cleanedEmail || extraData.email.trim().toLowerCase();
@@ -331,8 +256,8 @@ export function registerUserWithPhoneOtp(
       course: cleanCourse,
       avatarSeed: cleanName.toLowerCase().replace(/\s+/g, '_'),
       createdAt: new Date().toISOString().split('T')[0],
-      role: (cleanP === '9876543210' || cleanEmail === 'kuldeep0203singh@gmail.com') ? 'admin' : 'student',
-      isAdmin: (cleanP === '9876543210' || cleanEmail === 'kuldeep0203singh@gmail.com'),
+      role: 'student',
+      isAdmin: false,
       isSubscribed: false,
       subscriptionPlan: 'Free Trial'
     };
@@ -388,12 +313,6 @@ export function loginOrRegisterWithPhoneOtp(
     let user = users.find(u => cleanPhone(u.phone) === cleanP);
 
     if (user) {
-      if (user.isBlocked) {
-        return {
-          success: false,
-          error: 'सुरक्षा अलर्ट: आपका खाता व्यवस्थापक (Admin) द्वारा ब्लॉक कर दिया गया है। एक्सेस प्रतिबंधित है।'
-        };
-      }
       // User exists, update if extra details provided
       if (extraData?.name && (!user.name || user.name.startsWith('Student'))) {
         user.name = extraData.name.trim();
@@ -423,8 +342,8 @@ export function loginOrRegisterWithPhoneOtp(
       course: cleanCourse,
       avatarSeed: cleanName.toLowerCase().replace(/\s+/g, '_'),
       createdAt: new Date().toISOString().split('T')[0],
-      role: (cleanP === '9876543210' || cleanEmail === 'kuldeep0203singh@gmail.com') ? 'admin' : 'student',
-      isAdmin: (cleanP === '9876543210' || cleanEmail === 'kuldeep0203singh@gmail.com'),
+      role: 'student',
+      isAdmin: false,
       isSubscribed: false,
       subscriptionPlan: 'Free Trial'
     };
@@ -450,62 +369,6 @@ export function loginOrRegisterWithPhoneOtp(
   }
 }
 
-export function loginOrRegisterWithGoogleUser(userData: {
-  id?: string;
-  userId?: string;
-  name: string;
-  email: string;
-  phone?: string;
-  avatarSeed?: string;
-  role?: 'student' | 'admin';
-  isAdmin?: boolean;
-  isSubscribed?: boolean;
-  isBlocked?: boolean;
-  course?: string;
-}): { success: boolean; user?: User; error?: string } {
-  try {
-    const cleanEmail = userData.email.trim().toLowerCase();
-    const users = getAllUsers();
-    let user = users.find(u => (u.email || '').toLowerCase() === cleanEmail);
-
-    if (user && user.isBlocked) {
-      return {
-        success: false,
-        error: 'सुरक्षा अलर्ट: आपका खाता व्यवस्थापक (Admin) द्वारा ब्लॉक कर दिया गया है। एक्सेस प्रतिबंधित है।'
-      };
-    }
-
-    if (!user) {
-      const isAdmin = cleanEmail === 'kuldeep0203singh@gmail.com' || userData.isAdmin;
-      user = {
-        id: userData.id || userData.userId || `CGURU-G${Date.now().toString().slice(-4)}${Math.floor(1000 + Math.random() * 9000)}`,
-        name: userData.name || cleanEmail.split('@')[0],
-        email: cleanEmail,
-        phone: userData.phone || '',
-        avatarSeed: userData.avatarSeed || userData.name.toLowerCase().replace(/\s+/g, '_'),
-        course: userData.course || 'Complete C Programming Masterclass',
-        createdAt: new Date().toISOString().split('T')[0],
-        role: isAdmin ? 'admin' : 'student',
-        isAdmin: Boolean(isAdmin),
-        isSubscribed: Boolean(isAdmin || userData.isSubscribed),
-        subscriptionPlan: isAdmin ? '⭐ Lifetime Super Admin Pass' : 'Free Trial'
-      };
-      users.push(user);
-      saveAllUsers(users);
-    } else {
-      if (userData.name) user.name = userData.name;
-      if (userData.avatarSeed) user.avatarSeed = userData.avatarSeed;
-      if (userData.id && !user.id) user.id = userData.id;
-      saveAllUsers(users);
-    }
-
-    setActiveUser(user);
-    return { success: true, user };
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Google authentication failed' };
-  }
-}
-
 export function setActiveUser(user: User | null): void {
   try {
     if (!user) {
@@ -523,246 +386,11 @@ export function isUserSubscribed(_user?: User | null): boolean {
   return true;
 }
 
-export function loginAsAdmin(): User {
-  const users = getAllUsers();
-  const existingIdx = users.findIndex(u => u.id === ADMIN_USER.id || cleanPhone(u.phone) === cleanPhone(ADMIN_USER.phone));
-  let admin: User;
-  if (existingIdx !== -1) {
-    admin = {
-      ...users[existingIdx],
-      ...ADMIN_USER,
-      isAdmin: true,
-      role: 'admin',
-      isSubscribed: true
-    };
-    users[existingIdx] = admin;
-  } else {
-    admin = { ...ADMIN_USER };
-    users.unshift(admin);
-  }
-  localStorage.setItem(STORAGE_USERS_KEY, JSON.stringify(users));
-  setActiveUser(admin);
-  return admin;
-}
-
 export function saveAllUsers(users: User[]): void {
   try {
     localStorage.setItem(STORAGE_USERS_KEY, JSON.stringify(users));
   } catch (err) {
     console.error('Failed to save users:', err);
-  }
-}
-
-export function toggleUserSubscription(userId: string, grant: boolean): User | null {
-  const users = getAllUsers();
-  const idx = users.findIndex(u => u.id === userId);
-  if (idx === -1) return null;
-  const now = new Date();
-  const expiresAt = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
-
-  users[idx] = {
-    ...users[idx],
-    isSubscribed: grant,
-    subscribedAt: grant ? now.toISOString() : undefined,
-    subscriptionExpiresAt: grant ? expiresAt.toISOString() : undefined,
-    subscriptionPlan: grant ? '12 Months All-Access (Granted by Admin)' : 'Free Trial'
-  };
-
-  saveAllUsers(users);
-  const active = getActiveUser();
-  if (active && active.id === userId) {
-    setActiveUser(users[idx]);
-  }
-
-  // Sync with MongoDB backend
-  fetch('/api/admin/users/subscription', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-admin-token': getSavedAdminToken()
-    },
-    body: JSON.stringify({ userId, isSubscribed: grant })
-  }).catch(() => {});
-
-  return users[idx];
-}
-
-export function toggleBlockUser(userId: string, block: boolean, reason?: string): { success: boolean; users: User[] } {
-  const users = getAllUsers();
-  const updated = users.map(u => {
-    if (u.id === userId || u.phone === userId) {
-      return {
-        ...u,
-        isBlocked: block,
-        blockedAt: block ? new Date().toISOString() : undefined,
-        blockedReason: block ? (reason || 'Admin block') : undefined
-      };
-    }
-    return u;
-  });
-
-  saveAllUsers(updated);
-
-  // If the currently active user is the one being blocked, log them out
-  const active = getActiveUser();
-  if (active && (active.id === userId || active.phone === userId) && block) {
-    localStorage.removeItem(STORAGE_ACTIVE_USER_KEY);
-  }
-
-  // Sync with MongoDB backend
-  fetch('/api/admin/users/block', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-admin-token': getSavedAdminToken()
-    },
-    body: JSON.stringify({ userId, isBlocked: block, reason })
-  }).catch(() => {});
-
-  return { success: true, users: updated };
-}
-
-export function deleteUser(userId: string): boolean {
-  if (userId === ADMIN_USER.id || userId === 'user_kuldeep_demo') return false;
-  const users = getAllUsers();
-  const filtered = users.filter(u => u.id !== userId);
-  saveAllUsers(filtered);
-
-  // Sync with MongoDB backend
-  fetch('/api/admin/users/delete', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-admin-token': getSavedAdminToken()
-    },
-    body: JSON.stringify({ userId })
-  }).catch(() => {});
-
-  return true;
-}
-
-export async function fetchRemoteUsers(): Promise<User[]> {
-  try {
-    const res = await fetch('/api/admin/users', {
-      headers: {
-        'x-admin-token': getSavedAdminToken()
-      }
-    });
-    if (!res.ok) return getAllUsers();
-    const data = await res.json();
-    if (data.success && Array.isArray(data.users)) {
-      const currentLocals = getAllUsers();
-      const localMap = new Map(currentLocals.map(u => [u.id, u]));
-
-      // Merge remote MongoDB users into local cache
-      const merged: User[] = data.users.map((dbUser: any) => {
-        const id = dbUser.userId || dbUser.id || `user_${dbUser.phone}`;
-        const existing = localMap.get(id);
-        return {
-          id,
-          name: dbUser.name,
-          email: dbUser.email,
-          phone: dbUser.phone,
-          role: dbUser.role || (dbUser.isAdmin ? 'admin' : 'student'),
-          isAdmin: Boolean(dbUser.isAdmin),
-          isSubscribed: Boolean(dbUser.isSubscribed),
-          isBlocked: Boolean(dbUser.isBlocked),
-          blockedAt: dbUser.blockedAt,
-          blockedReason: dbUser.blockedReason,
-          course: dbUser.course || 'Complete C Programming Masterclass',
-          createdAt: dbUser.createdAt ? dbUser.createdAt.split('T')[0] : (existing?.createdAt || '2026-04-01'),
-          avatarSeed: dbUser.avatarSeed || existing?.avatarSeed || 'student'
-        };
-      });
-
-      // Also preserve any local users not in db
-      currentLocals.forEach(loc => {
-        if (!merged.some(m => m.id === loc.id || (loc.phone && m.phone === loc.phone))) {
-          merged.push(loc);
-        }
-      });
-
-      saveAllUsers(merged);
-      return merged;
-    }
-  } catch {}
-  return getAllUsers();
-}
-
-export async function getDatabaseStatusApi(): Promise<{
-  connected: boolean;
-  provider: 'mongodb' | 'local_fallback';
-  totalUsers: number;
-  activeUsers: number;
-  blockedUsers: number;
-  dbName: string;
-  uriMasked: string;
-  pingMs?: number;
-  error?: string;
-} | null> {
-  try {
-    const res = await fetch('/api/database/status');
-    const data = await res.json();
-    if (data.success && data.database) {
-      return data.database;
-    }
-  } catch {}
-  return null;
-}
-
-export const fetchMongoDatabaseStatus = getDatabaseStatusApi;
-
-
-export async function connectMongoDatabaseApi(
-  uri: string,
-  dbName: string = 'cguru_database'
-): Promise<{ success: boolean; message: string; pingMs?: number; syncedUsers?: number; error?: string }> {
-  try {
-    const res = await fetch('/api/database/connect', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ uri, dbName })
-    });
-    const data = await res.json();
-    if (!res.ok || !data.success) {
-      return { success: false, message: data.error || 'Connection failed' };
-    }
-    return {
-      success: true,
-      message: data.message,
-      pingMs: data.pingMs,
-      syncedUsers: data.syncedUsers
-    };
-  } catch (err: any) {
-    return { success: false, message: err.message || 'Network request failed' };
-  }
-}
-
-export async function fetchSingleUserMongoDetail(userId: string): Promise<any | null> {
-  try {
-    const res = await fetch(`/api/admin/users/detail/${encodeURIComponent(userId)}`);
-    const data = await res.json();
-    if (data.success && data.user) {
-      return data.user;
-    }
-  } catch {}
-  return null;
-}
-
-export async function syncUsersToMongoApi(): Promise<{ success: boolean; message: string; totalUsers?: number }> {
-  try {
-    const res = await fetch('/api/admin/users/sync', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' }
-    });
-    const data = await res.json();
-    return {
-      success: Boolean(data.success),
-      message: data.message || 'Sync completed',
-      totalUsers: data.totalUsers
-    };
-  } catch (err: any) {
-    return { success: false, message: err.message || 'Sync failed' };
   }
 }
 
@@ -881,10 +509,6 @@ export function getUserProgress(userId: string): UserProgress {
   try {
     const raw = localStorage.getItem(`${STORAGE_PROGRESS_PREFIX}${userId}`);
     if (!raw) {
-      if (userId === DEFAULT_DEMO_USER.id) {
-        saveUserProgress(userId, DEFAULT_PROGRESS);
-        return DEFAULT_PROGRESS;
-      }
       const initial: UserProgress = {
         completedTopicIds: [],
         quizScores: {},
@@ -921,5 +545,363 @@ export function saveUserProgress(userId: string, progress: UserProgress): void {
     localStorage.setItem(`${STORAGE_PROGRESS_PREFIX}${userId}`, JSON.stringify(progress));
   } catch (err) {
     console.error('Failed to save progress:', err);
+  }
+}
+
+// ---------------- BACKEND & MONGODB API HELPERS ----------------
+
+export async function registerUserToBackendApi(data: {
+  name: string;
+  email: string;
+  phone: string;
+  password?: string;
+  course?: string;
+}): Promise<{ success: boolean; user?: User; error?: string }> {
+  try {
+    const res = await fetch(buildApiUrl('/api/auth/register'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data)
+    });
+    const resData = await res.json();
+    if (!res.ok || !resData.success) {
+      return { success: false, error: resData.error || 'रजिस्ट्रेशन विफल रहा।' };
+    }
+
+    if (resData.sessionToken) {
+      localStorage.setItem('cguru_session_token', resData.sessionToken);
+    }
+
+    const dbUser = resData.user;
+    const clientUser: User = {
+      id: dbUser.userId || dbUser.id || `CGURU-U${Date.now().toString().slice(-4)}`,
+      name: dbUser.name,
+      email: dbUser.email,
+      phone: dbUser.phone,
+      role: 'student',
+      isAdmin: false,
+      isSubscribed: Boolean(dbUser.isSubscribed),
+      isBlocked: Boolean(dbUser.isBlocked),
+      course: dbUser.course || 'Complete C Programming Masterclass',
+      createdAt: dbUser.createdAt ? dbUser.createdAt.split('T')[0] : new Date().toISOString().split('T')[0],
+      avatarSeed: dbUser.avatarSeed || dbUser.name.toLowerCase().replace(/\s+/g, '_'),
+      subscriptionPlan: dbUser.subscriptionPlan || 'Free Trial'
+    };
+
+    const users = getAllUsers();
+    const existingIdx = users.findIndex(u => (clientUser.phone && u.phone === clientUser.phone) || (clientUser.email && u.email === clientUser.email));
+    if (existingIdx !== -1) {
+      users[existingIdx] = clientUser;
+    } else {
+      users.push(clientUser);
+    }
+    saveAllUsers(users);
+    setActiveUser(clientUser);
+
+    return { success: true, user: clientUser };
+  } catch {
+    return registerUserWithPhoneOtp(data.phone, {
+      name: data.name,
+      email: data.email,
+      password: data.password,
+      course: data.course
+    });
+  }
+}
+
+export async function loginUserToBackendApi(
+  identifier: string,
+  password?: string
+): Promise<{ success: boolean; user?: User; error?: string }> {
+  try {
+    const res = await fetch(buildApiUrl('/api/auth/login'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier, password })
+    });
+    const resData = await res.json();
+    if (!res.ok || !resData.success) {
+      return { success: false, error: resData.error || 'लॉगिन विफल रहा।' };
+    }
+
+    if (resData.sessionToken) {
+      localStorage.setItem('cguru_session_token', resData.sessionToken);
+    }
+
+    const dbUser = resData.user;
+    if (dbUser.isBlocked) {
+      return {
+        success: false,
+        error: 'सुरक्षा अलर्ट: आपका खाता व्यवस्थापक (Admin) द्वारा ब्लॉक कर दिया गया है। एक्सेस प्रतिबंधित है।'
+      };
+    }
+
+    const clientUser: User = {
+      id: dbUser.userId || dbUser.id || `CGURU-U${Date.now().toString().slice(-4)}`,
+      name: dbUser.name,
+      email: dbUser.email,
+      phone: dbUser.phone,
+      role: 'student',
+      isAdmin: false,
+      isSubscribed: Boolean(dbUser.isSubscribed),
+      isBlocked: Boolean(dbUser.isBlocked),
+      course: dbUser.course || 'Complete C Programming Masterclass',
+      createdAt: dbUser.createdAt ? dbUser.createdAt.split('T')[0] : new Date().toISOString().split('T')[0],
+      avatarSeed: dbUser.avatarSeed || dbUser.name.toLowerCase().replace(/\s+/g, '_'),
+      subscriptionPlan: dbUser.subscriptionPlan || 'Free Trial'
+    };
+
+    const users = getAllUsers();
+    const existingIdx = users.findIndex(u => (clientUser.phone && u.phone === clientUser.phone) || (clientUser.email && u.email === clientUser.email));
+    if (existingIdx !== -1) {
+      users[existingIdx] = clientUser;
+    } else {
+      users.push(clientUser);
+    }
+    saveAllUsers(users);
+    setActiveUser(clientUser);
+
+    return { success: true, user: clientUser };
+  } catch {
+    return loginUserWithPhoneOtp(identifier);
+  }
+}
+
+export async function resetUserPasswordBackendApi(data: {
+  phone: string;
+  otp: string;
+  verificationToken?: string;
+  newPassword: string;
+  confirmPassword: string;
+  lang?: string;
+}): Promise<{ success: boolean; message?: string; error?: string }> {
+  try {
+    const res = await fetch(buildApiUrl('/api/auth/reset-password'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data)
+    });
+    const resData = await res.json().catch(() => null);
+    if (!res.ok || !resData?.success) {
+      return { success: false, error: resData?.error || 'पासवर्ड रीसेट विफल रहा।' };
+    }
+    return { success: true, message: resData.message };
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Network error connecting to reset password service.' };
+  }
+}
+
+export function toggleBlockUser(
+  userId: string,
+  block: boolean,
+  reason?: string,
+  adminToken?: string
+): { success: boolean; users: User[] } {
+  const users = getAllUsers();
+  const updated = users.map(u => {
+    if (u.id === userId || u.phone === userId) {
+      return {
+        ...u,
+        isBlocked: block,
+        blockedAt: block ? new Date().toISOString() : undefined,
+        blockedReason: block ? (reason || 'Admin block') : undefined
+      };
+    }
+    return u;
+  });
+
+  saveAllUsers(updated);
+
+  if (adminToken) {
+    fetch(buildApiUrl('/api/admin/users/block'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`
+      },
+      body: JSON.stringify({ userId, isBlocked: block, reason })
+    }).catch(() => {});
+  }
+
+  return { success: true, users: updated };
+}
+
+export function toggleUserSubscription(userId: string, grant: boolean, adminToken?: string): User | null {
+  const users = getAllUsers();
+  const idx = users.findIndex(u => u.id === userId);
+  if (idx === -1) return null;
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
+
+  users[idx] = {
+    ...users[idx],
+    isSubscribed: grant,
+    subscribedAt: grant ? now.toISOString() : undefined,
+    subscriptionExpiresAt: grant ? expiresAt.toISOString() : undefined,
+    subscriptionPlan: grant ? '12 Months All-Access (Granted by Admin)' : 'Free Trial'
+  };
+
+  saveAllUsers(users);
+
+  if (adminToken) {
+    fetch(buildApiUrl('/api/admin/users/subscription'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`
+      },
+      body: JSON.stringify({ userId, isSubscribed: grant })
+    }).catch(() => {});
+  }
+
+  return users[idx];
+}
+
+export function deleteUser(userId: string, adminToken?: string): boolean {
+  const users = getAllUsers();
+  const filtered = users.filter(u => u.id !== userId);
+  saveAllUsers(filtered);
+
+  if (adminToken) {
+    fetch(buildApiUrl('/api/admin/users/delete'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`
+      },
+      body: JSON.stringify({ userId })
+    }).catch(() => {});
+  }
+
+  return true;
+}
+
+export async function fetchRemoteUsers(adminToken: string): Promise<User[]> {
+  if (!adminToken) return [];
+  try {
+    const res = await fetch(buildApiUrl('/api/admin/users'), {
+      headers: {
+        Authorization: `Bearer ${adminToken}`
+      }
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    if (data.success && Array.isArray(data.users)) {
+      return data.users.map((dbUser: any) => ({
+        id: dbUser.userId || dbUser.id || `user_${dbUser.phone}`,
+        name: dbUser.name,
+        email: dbUser.email,
+        phone: dbUser.phone,
+        role: dbUser.role || 'student',
+        isAdmin: Boolean(dbUser.isAdmin),
+        isSubscribed: Boolean(dbUser.isSubscribed),
+        isBlocked: Boolean(dbUser.isBlocked),
+        blockedAt: dbUser.blockedAt,
+        blockedReason: dbUser.blockedReason,
+        course: dbUser.course || 'Complete C Programming Masterclass',
+        createdAt: dbUser.createdAt ? dbUser.createdAt.split('T')[0] : '2026-04-01',
+        avatarSeed: dbUser.avatarSeed || 'student'
+      }));
+    }
+  } catch {}
+  return [];
+}
+
+export async function getDatabaseStatusApi(adminToken: string): Promise<{
+  connected: boolean;
+  provider: 'mongodb' | 'local_fallback';
+  totalUsers: number;
+  totalUsersCount?: number;
+  activeUsers: number;
+  blockedUsers: number;
+  dbName: string;
+  uriMasked: string;
+  pingMs?: number;
+  error?: string;
+} | null> {
+  if (!adminToken) return null;
+  try {
+    const res = await fetch(buildApiUrl('/api/database/status'), {
+      headers: {
+        Authorization: `Bearer ${adminToken}`
+      }
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data.success && data.database) {
+      return data.database;
+    }
+  } catch {}
+  return null;
+}
+
+export const fetchMongoDatabaseStatus = getDatabaseStatusApi;
+
+export async function connectMongoDatabaseApi(
+  uri: string,
+  dbName: string = 'cguru_database',
+  adminToken?: string
+): Promise<{ success: boolean; message: string; pingMs?: number; syncedUsers?: number; error?: string }> {
+  if (!adminToken) {
+    return { success: false, message: 'Admin authorization required.' };
+  }
+  try {
+    const res = await fetch(buildApiUrl('/api/database/connect'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`
+      },
+      body: JSON.stringify({ uri, dbName })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      return { success: false, message: data.error || 'Connection failed' };
+    }
+    return {
+      success: true,
+      message: data.message,
+      pingMs: data.pingMs,
+      syncedUsers: data.syncedUsers
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message || 'Network request failed' };
+  }
+}
+
+export async function fetchSingleUserMongoDetail(userId: string, adminToken: string): Promise<any | null> {
+  if (!adminToken) return null;
+  try {
+    const res = await fetch(buildApiUrl(`/api/admin/users/detail/${encodeURIComponent(userId)}`), {
+      headers: {
+        Authorization: `Bearer ${adminToken}`
+      }
+    });
+    const data = await res.json();
+    if (data.success && data.user) {
+      return data.user;
+    }
+  } catch {}
+  return null;
+}
+
+export async function syncUsersToMongoApi(adminToken: string): Promise<{ success: boolean; message: string; totalUsers?: number }> {
+  if (!adminToken) return { success: false, message: 'Admin authorization required.' };
+  try {
+    const res = await fetch(buildApiUrl('/api/admin/users/sync'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`
+      }
+    });
+    const data = await res.json();
+    return {
+      success: Boolean(data.success),
+      message: data.message || 'Sync completed',
+      totalUsers: data.totalUsers
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message || 'Sync failed' };
   }
 }

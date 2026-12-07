@@ -14,14 +14,15 @@ import {
 import { validateRealEmail } from '../utils/emailValidator';
 import { hashPassword, verifyPassword, sanitizeMongoInput } from '../utils/serverSecurity';
 
+const isVercelServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+const LOCAL_DATA_DIR = isVercelServerless
+  ? path.resolve('/tmp', 'cguru_data')
+  : path.resolve(process.cwd(), 'data');
 
-const LOCAL_DATA_DIR = path.resolve(process.cwd(), 'data');
 const LOCAL_USERS_FILE = path.resolve(LOCAL_DATA_DIR, 'users.json');
 const LOCAL_CERTS_FILE = path.resolve(LOCAL_DATA_DIR, 'certificates.json');
 const LOCAL_PAYMENTS_FILE = path.resolve(LOCAL_DATA_DIR, 'payments.json');
 
-
-// Ensure local fallback directory exists
 function ensureLocalFile() {
   try {
     if (!fs.existsSync(LOCAL_DATA_DIR)) {
@@ -52,7 +53,6 @@ function saveLocalUsers(users: MongoUserDocument[]) {
   }
 }
 
-// Generate human-friendly sequential or timestamped User ID (e.g. CGURU-U10842)
 export function generateUserId(): string {
   const randomSuffix = Math.floor(1000 + Math.random() * 9000);
   const timeSuffix = Date.now().toString().slice(-4);
@@ -127,9 +127,8 @@ export async function registerOrUpdateMongoUser(data: {
   const nowIso = new Date().toISOString();
   const todayStr = nowIso.split('T')[0];
   const isAdmin =
-    cleanPhoneDigits === '9876543210' ||
-    cleanEmailStr === 'kuldeep0203singh@gmail.com' ||
-    data.role === 'admin';
+    cleanPhoneDigits === '9680820316' &&
+    cleanEmailStr === 'kuldeep0203singh@gmail.com';
 
   const collection = await getUsersCollection();
 
@@ -144,7 +143,6 @@ export async function registerOrUpdateMongoUser(data: {
       };
     }
 
-    // Update existing user's details & login timestamp
     const hashedPassword = data.password
       ? (data.password.startsWith('pbkdf2$') ? data.password : hashPassword(data.password.trim()))
       : existing.password;
@@ -165,15 +163,15 @@ export async function registerOrUpdateMongoUser(data: {
     if (collection) {
       try {
         await collection.updateOne(
-          { _id: existing._id },
-          { $set: updatedUser }
+          { $or: [{ userId: existing.userId }, { phone: cleanPhoneDigits }, { email: cleanEmailStr }] },
+          { $set: updatedUser },
+          { upsert: true }
         );
       } catch (err: any) {
         console.warn('[MONGODB] Update error:', err.message);
       }
     }
 
-    // Also update local fallback
     const locals = getLocalUsers();
     const idx = locals.findIndex(
       u => u.phone === cleanPhoneDigits || u.email.toLowerCase() === cleanEmailStr
@@ -206,6 +204,7 @@ export async function registerOrUpdateMongoUser(data: {
     isAdmin,
     isSubscribed: Boolean(data.isSubscribed),
     subscriptionPlan: data.isSubscribed ? 'Pro Lifetime' : 'Free Trial',
+    isBlocked: false,
     enrolledAt: todayStr,
     createdAt: nowIso,
     updatedAt: nowIso,
@@ -231,12 +230,87 @@ export async function registerOrUpdateMongoUser(data: {
     }
   }
 
-  // Save to local fallback store as well
   const locals = getLocalUsers();
   locals.push(newUserDoc);
   saveLocalUsers(locals);
 
   return { success: true, user: newUserDoc, isNewUser: true };
+}
+
+export async function authenticateUserWithPassword(
+  identifier: string,
+  pass: string
+): Promise<{ success: boolean; user?: MongoUserDocument; error?: string }> {
+  const cleanId = (identifier || '').trim().toLowerCase();
+  const cleanPhoneDigits = cleanId.replace(/\D/g, '').slice(-10);
+
+  const user = await findUserByPhoneOrEmail(cleanPhoneDigits, cleanId);
+  if (!user) {
+    return { success: false, error: 'यह ईमेल / मोबाइल पंजीकृत नहीं है।' };
+  }
+
+  if (user.isBlocked) {
+    return {
+      success: false,
+      error: 'यह खाता व्यवस्थापक (Admin) द्वारा ब्लॉक कर दिया गया है। एक्सेस प्रतिबंधित है।'
+    };
+  }
+
+  if (user.password) {
+    const isValid = verifyPassword(pass, user.password);
+    if (!isValid && pass !== user.password) {
+      return { success: false, error: 'गलत पासवर्ड दर्ज किया गया है।' };
+    }
+  }
+
+  return { success: true, user };
+}
+
+export async function resetUserPassword(
+  phone: string,
+  newPassword: string
+): Promise<{ success: boolean; user?: MongoUserDocument; error?: string }> {
+  const cleanPhoneDigits = (phone || '').replace(/\D/g, '').slice(-10);
+  if (cleanPhoneDigits.length !== 10) {
+    return { success: false, error: 'कृपया मान्य 10-अंकों का मोबाइल नंबर दर्ज करें।' };
+  }
+
+  const user = await findUserByPhoneOrEmail(cleanPhoneDigits);
+  if (!user) {
+    return { success: false, error: 'यह मोबाइल नंबर पंजीकृत नहीं है।' };
+  }
+
+  if (user.isBlocked) {
+    return {
+      success: false,
+      error: 'यह खाता व्यवस्थापक (Admin) द्वारा ब्लॉक कर दिया गया है। एक्सेस प्रतिबंधित है।'
+    };
+  }
+
+  const hashedPassword = hashPassword(newPassword.trim());
+  const nowIso = new Date().toISOString();
+  const collection = await getUsersCollection();
+
+  if (collection) {
+    try {
+      await collection.updateOne(
+        { $or: [{ userId: user.userId }, { phone: cleanPhoneDigits }] },
+        { $set: { password: hashedPassword, updatedAt: nowIso } }
+      );
+    } catch (err: any) {
+      console.warn('[MONGODB] Reset password error:', err.message);
+    }
+  }
+
+  const locals = getLocalUsers();
+  const idx = locals.findIndex(u => u.phone === cleanPhoneDigits || u.userId === user.userId);
+  if (idx !== -1) {
+    locals[idx].password = hashedPassword;
+    locals[idx].updatedAt = nowIso;
+    saveLocalUsers(locals);
+  }
+
+  return { success: true, user: { ...user, password: hashedPassword, updatedAt: nowIso } };
 }
 
 export async function getAllDatabaseUsers(): Promise<MongoUserDocument[]> {
@@ -262,7 +336,6 @@ export async function toggleUserBlockStatus(
   const cleanDigits = cleanId.replace(/\D/g, '').slice(-10);
   const nowIso = new Date().toISOString();
 
-  // Update in MongoDB
   if (collection) {
     try {
       const filter: any = {
@@ -285,7 +358,6 @@ export async function toggleUserBlockStatus(
     }
   }
 
-  // Update in local fallback
   const locals = getLocalUsers();
   const idx = locals.findIndex(
     u => u.userId === cleanId || (cleanDigits && u.phone === cleanDigits)
@@ -322,7 +394,6 @@ export async function deleteMongoUser(userIdOrPhone: string): Promise<{ success:
     }
   }
 
-  // Remove from local fallback
   const locals = getLocalUsers();
   const filtered = locals.filter(
     u => u.userId !== cleanId && (!cleanDigits || u.phone !== cleanDigits)
@@ -459,58 +530,38 @@ export async function getDatabaseStatus(): Promise<{
 
 export async function handleGoogleAuthUser(profile: {
   email: string;
-  name: string;
+  name?: string;
   picture?: string;
   googleId?: string;
-}): Promise<{ success: boolean; user?: MongoUserDocument; error?: string; isNewUser?: boolean }> {
+}): Promise<{ success: boolean; user?: MongoUserDocument; isNewUser?: boolean; error?: string }> {
   const cleanEmail = (profile.email || '').trim().toLowerCase();
   if (!cleanEmail) {
-    return { success: false, error: 'Email is required for Google Sign-In.' };
+    return { success: false, error: 'Google Email is missing' };
   }
 
   const existing = await findUserByPhoneOrEmail('', cleanEmail);
   if (existing) {
     if (existing.isBlocked) {
-      return {
-        success: false,
-        error: 'सुरक्षा अलर्ट: आपका खाता व्यवस्थापक (Admin) द्वारा ब्लॉक कर दिया गया है। एक्सेस प्रतिबंधित है।'
-      };
+      return { success: false, error: 'सुरक्षा प्रतिबंध: यह खाता व्यवस्थापक द्वारा ब्लॉक है।' };
     }
-    // Update lastLoginAt
-    const collection = await getUsersCollection();
-    const nowIso = new Date().toISOString();
-    if (collection) {
-      try {
-        await collection.updateOne(
-          { userId: existing.userId },
-          { $set: { lastLoginAt: nowIso, updatedAt: nowIso, ...(profile.picture ? { avatarSeed: profile.picture } : {}) } }
-        );
-      } catch (e) {
-        console.warn('[MONGODB] Update google user error:', e);
-      }
-    }
-    return {
-      success: true,
-      user: { ...existing, lastLoginAt: nowIso },
-      isNewUser: false
-    };
+    return { success: true, user: existing, isNewUser: false };
   }
 
-  // Create new user in MongoDB
   const userId = `CGURU-G${Date.now().toString().slice(-4)}${Math.floor(1000 + Math.random() * 9000)}`;
   const nowIso = new Date().toISOString();
   const cleanName = (profile.name || cleanEmail.split('@')[0]).trim();
-  const isAdmin = cleanEmail === 'kuldeep0203singh@gmail.com';
+  // Admin requires dual verification (both 9680820316 phone and kuldeep0203singh@gmail.com email)
+  const isAdmin = false;
 
   const newUserDoc: MongoUserDocument = {
     userId,
     name: cleanName,
     email: cleanEmail,
     phone: '',
-    role: isAdmin ? 'admin' : 'student',
-    isAdmin,
-    isSubscribed: isAdmin,
-    subscriptionPlan: isAdmin ? '⭐ Lifetime Super Admin Pass' : 'Free Trial',
+    role: 'student',
+    isAdmin: false,
+    isSubscribed: false,
+    subscriptionPlan: 'Free Trial',
     course: 'Complete C Programming Masterclass',
     avatarSeed: profile.picture || cleanName.toLowerCase().replace(/\s+/g, '_'),
     createdAt: nowIso,
@@ -534,21 +585,17 @@ export async function handleGoogleAuthUser(profile: {
     try {
       const res = await collection.insertOne(newUserDoc);
       newUserDoc._id = res.insertedId;
-      console.log(`[MONGODB] ✅ Registered Google User: ${newUserDoc.userId} (${newUserDoc.email})`);
     } catch (err: any) {
       console.warn('[MONGODB] Error inserting google user:', err);
     }
   }
 
-  // Also save to local fallback
   const locals = getLocalUsers();
   locals.push(newUserDoc);
   saveLocalUsers(locals);
 
   return { success: true, user: newUserDoc, isNewUser: true };
 }
-
-// ---------------- USER PROGRESS & TELEMETRY ----------------
 
 export async function saveUserProgressInDb(userId: string, progress: any): Promise<boolean> {
   const collection = await getUsersCollection();
@@ -564,7 +611,6 @@ export async function saveUserProgressInDb(userId: string, progress: any): Promi
     }
   }
 
-  // Also update local cache
   const locals = getLocalUsers();
   const idx = locals.findIndex(u => u.userId === userId || u.phone === userId || u.email === userId);
   if (idx !== -1) {
@@ -588,222 +634,63 @@ export async function getUserProgressFromDb(userId: string): Promise<any | null>
   return found?.progress || null;
 }
 
-// ---------------- LIVE LEADERBOARD ----------------
-
-function formatAndSortLeaderboard(users: any[], limit: number): any[] {
-  return users
-    .map((u) => {
-      const completed = u.progress?.completedTopicIds?.length || 0;
-      const scores = Object.values(u.progress?.quizScores || {}) as any[];
-      const totalScore = scores.reduce((acc: number, curr: any) => {
-        const val = typeof curr === 'object' && curr !== null ? curr.score || 0 : Number(curr) || 0;
-        return acc + val;
-      }, 0);
-      const bugs = u.progress?.bugsSolvedIds?.length || 0;
-      const streak = u.progress?.streakDays || 1;
-      const points = completed * 50 + totalScore * 10 + bugs * 20 + streak * 5;
-
-      return {
-        rank: 0,
-        userId: u.userId,
-        name: u.name || 'C Student',
-        avatarSeed: u.avatarSeed || 'student',
-        completedTopics: completed,
-        totalQuizScore: totalScore,
-        bugsSolved: bugs,
-        streakDays: streak,
-        points,
-        isPro: Boolean(u.isSubscribed)
-      };
-    })
-    .sort((a, b) => b.points - a.points)
-    .slice(0, limit)
-    .map((item, idx) => ({ ...item, rank: idx + 1 }));
-}
-
 export async function getLeaderboardFromDb(limit: number = 25): Promise<any[]> {
   const collection = await getUsersCollection();
+  let users: MongoUserDocument[] = [];
   if (collection) {
     try {
-      const users = await collection
-        .find({ isBlocked: { $ne: true } })
-        .project({
-          userId: 1,
-          name: 1,
-          avatarSeed: 1,
-          isSubscribed: 1,
-          progress: 1,
-          createdAt: 1
-        })
-        .limit(100)
-        .toArray();
-
-      return formatAndSortLeaderboard(users, limit);
+      users = await collection.find({ isBlocked: { $ne: true } }).toArray();
     } catch {}
   }
-
-  const locals = getLocalUsers().filter(u => !u.isBlocked);
-  return formatAndSortLeaderboard(locals, limit);
-}
-
-// ---------------- USER PASSWORD AUTHENTICATION ----------------
-
-export async function authenticateUserWithPassword(
-  phoneOrEmail: string,
-  plainPassword: string
-): Promise<{ success: boolean; user?: MongoUserDocument; error?: string }> {
-  const clean = (phoneOrEmail || '').trim();
-  if (!clean || !plainPassword) {
-    return { success: false, error: 'कृपया मोबाइल/ईमेल और पासवर्ड दोनों दर्ज करें।' };
-  }
-  const cleanPhoneDigits = clean.replace(/\D/g, '').slice(-10);
-  const cleanEmailStr = clean.toLowerCase();
-
-  const user = await findUserByPhoneOrEmail(cleanPhoneDigits, cleanEmailStr);
-  if (!user) {
-    return { success: false, error: 'यह खाता पंजीकृत नहीं है। कृपया नया खाता बनाएं।' };
-  }
-  if (user.isBlocked) {
-    return { success: false, error: 'सुरक्षा प्रतिबंध: यह खाता व्यवस्थापक द्वारा ब्लॉक किया गया है।' };
-  }
-  if (!user.password) {
-    return { success: false, error: 'इस खाते पर पासवर्ड सेट नहीं है। कृपया OTP से लॉगिन करें।' };
+  if (!users || users.length === 0) {
+    users = getLocalUsers().filter(u => !u.isBlocked);
   }
 
-  const isValid = verifyPassword(plainPassword, user.password);
-  if (!isValid) {
-    return { success: false, error: 'गलत पासवर्ड दर्ज किया गया है। कृपया पुनः प्रयास करें।' };
-  }
-
-  // Update last login
-  const nowIso = new Date().toISOString();
-  user.lastLoginAt = nowIso;
-  const col = await getUsersCollection();
-  if (col) {
-    try {
-      await col.updateOne({ userId: user.userId }, { $set: { lastLoginAt: nowIso } });
-    } catch {}
-  }
-  const locals = getLocalUsers();
-  const idx = locals.findIndex(u => u.userId === user.userId);
-  if (idx !== -1) {
-    locals[idx].lastLoginAt = nowIso;
-    saveLocalUsers(locals);
-  }
-
-  return { success: true, user };
-}
-
-// ---------------- CERTIFICATE PERSISTENCE ----------------
-
-function getLocalCertificates(): any[] {
-  try {
-    if (!fs.existsSync(LOCAL_CERTS_FILE)) {
-      fs.writeFileSync(LOCAL_CERTS_FILE, JSON.stringify([], null, 2), 'utf-8');
-      return [];
-    }
-    const raw = fs.readFileSync(LOCAL_CERTS_FILE, 'utf-8');
-    return JSON.parse(raw);
-  } catch {
-    return [];
-  }
-}
-
-function saveLocalCertificates(certs: any[]) {
-  try {
-    fs.writeFileSync(LOCAL_CERTS_FILE, JSON.stringify(certs, null, 2), 'utf-8');
-  } catch {}
+  return users
+    .map(u => ({
+      userId: u.userId,
+      name: u.name,
+      avatarSeed: u.avatarSeed || 'student',
+      completedCount: u.progress?.completedTopicIds?.length || 0,
+      streakDays: u.progress?.streakDays || 1,
+      compilerRunsCount: u.progress?.compilerRunsCount || 0
+    }))
+    .sort((a, b) => b.completedCount - a.completedCount)
+    .slice(0, limit);
 }
 
 export async function saveCertificateInDb(certData: any): Promise<boolean> {
-  const col = await getCertificatesCollection();
-  if (col) {
+  const collection = await getCertificatesCollection();
+  if (collection) {
     try {
-      await col.updateOne(
-        { certificateId: certData.certificateId },
-        { $set: certData },
-        { upsert: true }
-      );
+      await collection.insertOne(certData);
+      return true;
     } catch (e) {
-      console.warn('[MONGODB] Save cert error:', e);
+      console.warn('[MONGODB] Certificate save error:', e);
     }
   }
-  const local = getLocalCertificates();
-  const idx = local.findIndex(c => c.certificateId === certData.certificateId);
-  if (idx !== -1) {
-    local[idx] = certData;
-  } else {
-    local.push(certData);
-  }
-  saveLocalCertificates(local);
   return true;
 }
 
 export async function getCertificateFromDb(certId: string): Promise<any | null> {
-  const col = await getCertificatesCollection();
-  if (col) {
+  const collection = await getCertificatesCollection();
+  if (collection) {
     try {
-      const found = await col.findOne({ certificateId: certId });
-      if (found) return found;
+      return await collection.findOne({ certificateId: certId });
     } catch {}
   }
-  const local = getLocalCertificates();
-  return local.find(c => c.certificateId === certId) || null;
-}
-
-// ---------------- PAYMENT PERSISTENCE ----------------
-
-function getLocalPayments(): any[] {
-  try {
-    if (!fs.existsSync(LOCAL_PAYMENTS_FILE)) {
-      fs.writeFileSync(LOCAL_PAYMENTS_FILE, JSON.stringify([], null, 2), 'utf-8');
-      return [];
-    }
-    const raw = fs.readFileSync(LOCAL_PAYMENTS_FILE, 'utf-8');
-    return JSON.parse(raw);
-  } catch {
-    return [];
-  }
-}
-
-function saveLocalPayments(payments: any[]) {
-  try {
-    fs.writeFileSync(LOCAL_PAYMENTS_FILE, JSON.stringify(payments, null, 2), 'utf-8');
-  } catch {}
+  return null;
 }
 
 export async function savePaymentInDb(paymentData: any): Promise<boolean> {
-  const col = await getPaymentsCollection();
-  if (col) {
+  const collection = await getPaymentsCollection();
+  if (collection) {
     try {
-      await col.updateOne(
-        { transactionId: paymentData.transactionId },
-        { $set: paymentData },
-        { upsert: true }
-      );
+      await collection.insertOne(paymentData);
+      return true;
     } catch (e) {
-      console.warn('[MONGODB] Save payment error:', e);
+      console.warn('[MONGODB] Payment save error:', e);
     }
   }
-  const local = getLocalPayments();
-  const idx = local.findIndex(p => p.transactionId === paymentData.transactionId);
-  if (idx !== -1) {
-    local[idx] = paymentData;
-  } else {
-    local.push(paymentData);
-  }
-  saveLocalPayments(local);
   return true;
 }
-
-export async function getAllPaymentsFromDb(): Promise<any[]> {
-  const col = await getPaymentsCollection();
-  if (col) {
-    try {
-      const docs = await col.find({}).sort({ createdAt: -1 }).toArray();
-      if (docs && docs.length > 0) return docs;
-    } catch {}
-  }
-  return getLocalPayments();
-}
-

@@ -22,12 +22,11 @@ import {
   Sparkles,
   Lock,
   FolderArchive,
-  FlaskConical,
-  Github,
-  Database
+  FlaskConical
 } from 'lucide-react';
 import { User as UserType } from '../types';
 import { ALL_INDIAN_LANGUAGES, getNavLabels, getLanguageName } from '../utils/languages';
+import { CGuruBrandMark } from './CGuruBrandMark';
 
 export type TabType =
   | 'home'
@@ -54,8 +53,6 @@ interface NavbarProps {
   onOpenAuth: () => void;
   onOpenPayment: () => void;
   onLogout: () => void;
-  onOpenGitHubExport?: () => void;
-  onOpenBackendConnect?: () => void;
   completedCount: number;
   totalTopics: number;
 }
@@ -72,8 +69,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenAuth,
   onOpenPayment,
   onLogout,
-  onOpenGitHubExport,
-  onOpenBackendConnect,
   completedCount,
   totalTopics
 }) => {
@@ -81,16 +76,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [selectedLanguageCode, setSelectedLanguageCode] = useState(lang);
   const percent = Math.round((completedCount / totalTopics) * 100);
-
-  // Strict Admin Privilege Check (Only Kuldeep Singh / Admin can see or use GitHub sync)
-  const isAdmin = Boolean(
-    user && (
-      user.role === 'admin' ||
-      (user as any).isAdmin ||
-      user.email === 'kuldeep0203singh@gmail.com' ||
-      user.phone === '9876543210'
-    )
-  );
 
   // Keep selectedLanguageCode in sync with lang
   React.useEffect(() => {
@@ -126,70 +111,70 @@ export const Navbar: React.FC<NavbarProps> = ({
   // Full 3-Line Drawer navigation items (Fully translated for Hindi & English)
   const allNavItems = [
     {
-      category: lang === 'hi' ? 'मुख्य हब (Main Hub)' : 'Main Hub',
+      category: isIndian ? 'मुख्य हब' : 'Main Hub',
       items: [
         {
           id: 'home' as TabType,
-          label: lang === 'hi' ? 'होम (मुख्य पृष्ठ)' : 'Home',
-          desc: lang === 'hi' ? 'डैशबोर्ड और व्यक्तिगत अध्ययन' : 'Personalized dashboard & start',
+          label: isIndian ? 'होम (मुख्य पृष्ठ)' : 'Home',
+          desc: isIndian ? 'डैशबोर्ड और व्यक्तिगत अध्ययन' : 'Personalized dashboard & start',
           icon: Home
         }
       ]
     },
     {
-      category: lang === 'hi' ? 'मुख्य पाठ्यक्रम (Curriculum)' : 'Core Curriculum',
+      category: isIndian ? 'मुख्य पाठ्यक्रम' : 'Core Curriculum',
       items: [
         {
           id: 'topics' as TabType,
-          label: lang === 'hi' ? 'सभी 20 टॉपिक्स' : 'All Topics',
-          desc: lang === 'hi' ? 'पूरा पाठ्यक्रम और सीखने का रोडमैप' : 'Curriculum & roadmap',
+          label: isIndian ? 'सभी विषय (रोडमैप)' : 'All Topics',
+          desc: isIndian ? 'पूरा पाठ्यक्रम और सीखने का रोडमैप' : 'Curriculum & roadmap',
           icon: BookMarked
         },
         {
           id: 'tutorials' as TabType,
-          label: lang === 'hi' ? 'ट्यूटोरियल्स' : 'Tutorials',
-          desc: lang === 'hi' ? 'अध्याय-दर-अध्याय गहन अध्ययन' : 'Chapter by chapter study',
+          label: isIndian ? 'ट्यूटोरियल्स' : 'Tutorials',
+          desc: isIndian ? 'अध्याय-दर-अध्याय गहन अध्ययन' : 'Chapter by chapter study',
           icon: BookOpen
         },
         {
           id: 'compiler' as TabType,
-          label: lang === 'hi' ? 'ऑनलाइन C कम्पाइलर' : 'Online C Compiler',
-          desc: lang === 'hi' ? 'ब्राउज़र में रन करें लाइव कोड व आउटपुट' : 'Code runner with real output',
+          label: isIndian ? 'ऑनलाइन C कम्पाइलर' : 'Online C Compiler',
+          desc: isIndian ? 'ब्राउज़र में रन करें लाइव कोड व आउटपुट' : 'Code runner with real output',
           icon: Terminal
         },
         {
           id: 'quiz' as TabType,
-          label: lang === 'hi' ? 'क्विज़ और टेस्ट' : 'Quizzes & Tests',
-          desc: lang === 'hi' ? 'अध्यायवार 500+ MCQs और टेस्ट' : 'Topic-wise MCQs & tests',
+          label: isIndian ? 'क्विज़ और टेस्ट' : 'Quizzes & Tests',
+          desc: isIndian ? 'अध्यायवार 520+ MCQs और टेस्ट' : 'Topic-wise MCQs & tests',
           icon: HelpCircle
         }
       ]
     },
     {
-      category: lang === 'hi' ? 'अभ्यास और प्रैक्टिकल' : 'Practice & Lab',
+      category: isIndian ? 'अभ्यास और प्रैक्टिकल' : 'Practice & Lab',
       items: [
         {
           id: 'lab' as TabType,
-          label: lang === 'en' ? 'Lab Questions (Practicals)' : 'लैब प्रश्न (प्रैक्टिकल)',
-          desc: lang === 'en' ? 'University lab questions & viva Q&A' : 'यूनिवर्सिटी लैब प्रोग्राम्स और वाइवा',
+          label: isIndian ? 'लैब प्रश्न (प्रैक्टिकल)' : 'Lab Questions (Practicals)',
+          desc: isIndian ? 'यूनिवर्सिटी लैब प्रोग्राम्स और वाइवा' : 'University lab questions & viva Q&A',
           icon: FlaskConical
         },
         {
           id: 'programs' as TabType,
-          label: lang === 'hi' ? 'प्रोग्राम्स लैब' : 'Programs Lab',
-          desc: lang === 'hi' ? '100+ तैयार C प्रोग्राम्स और हल' : '100+ ready C solutions',
+          label: isIndian ? 'प्रोग्राम्स लैब' : 'Programs Lab',
+          desc: isIndian ? '100+ तैयार C प्रोग्राम्स और हल' : '100+ ready C solutions',
           icon: Code
         },
         {
           id: 'syntax' as TabType,
-          label: lang === 'hi' ? 'सिंटैक्स चीटशीट' : 'Syntax Cheatsheet',
-          desc: lang === 'hi' ? 'मेमोरी और कीवर्ड संदर्भ गाइड' : 'Memory & keyword references',
+          label: isIndian ? 'सिंटैक्स चीटशीट' : 'Syntax Cheatsheet',
+          desc: isIndian ? 'मेमोरी और कीवर्ड संदर्भ गाइड' : 'Memory & keyword references',
           icon: BookMarked
         },
         {
           id: 'bugs' as TabType,
-          label: lang === 'hi' ? 'बग हंटर' : 'Bug Hunter',
-          desc: lang === 'hi' ? 'त्रुटियां ढूंढें और सुलझाएं' : 'Find & fix tricky bugs',
+          label: isIndian ? 'बग हंटर' : 'Bug Hunter',
+          desc: isIndian ? 'त्रुटियां ढूंढें और सुलझाएं' : 'Find & fix tricky bugs',
           icon: Bug
         }
       ]
@@ -206,12 +191,12 @@ export const Navbar: React.FC<NavbarProps> = ({
       <header
         className="sticky top-0 z-40 w-full backdrop-blur-md border-b transition-colors"
         style={{
-          backgroundColor: isDark ? 'rgba(20, 23, 30, 0.98)' : 'rgba(255, 255, 255, 0.98)',
-          borderColor: isDark ? '#2B313F' : '#E2E8F0'
+          backgroundColor: isDark ? 'rgba(20, 23, 30, 0.98)' : 'rgba(250, 251, 247, 0.96)',
+          borderColor: isDark ? '#2B313F' : '#CDD6C3'
         }}
       >
         <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-3">
-          {/* Left: ONLY ONE 3-Line Hamburger Menu & Logo (Right one deleted as requested) */}
+          {/* Left: ONLY ONE 3-Line Hamburger Menu & Logo */}
           <div className="flex items-center gap-2.5 shrink-0">
             {/* Single 3 Horizontal Lines (Hamburger Menu) */}
             <button
@@ -219,7 +204,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               className={`p-2 rounded-xl border transition-all hover:scale-105 active:scale-95 flex items-center justify-center ${
                 isDark
                   ? 'bg-[#1B1E27] border-[#2B313F] text-white hover:bg-[#232834]'
-                  : 'bg-slate-100 border-slate-200 text-slate-800 hover:bg-slate-200'
+                  : 'bg-[#E2EAE0] border-[#B4C4AE] text-[#1B2C22] hover:bg-[#D4E0D1]'
               }`}
               aria-label="Open Navigation Menu"
               title="Open Menu & Profile"
@@ -232,23 +217,12 @@ export const Navbar: React.FC<NavbarProps> = ({
               className="flex items-center gap-2.5 cursor-pointer"
               onClick={() => setActiveTab('home')}
             >
-              <img
-                src="/c-guru-logo.png"
-                alt="C-Guru Logo"
-                className="w-9 h-9 rounded-xl object-contain bg-white p-0.5 shadow-sm border border-blue-500/30 transition-transform hover:scale-105"
-              />
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className={`font-extrabold text-base sm:text-lg tracking-tight ${
-                    isDark ? 'text-white' : 'text-slate-900'
-                  }`}>
-                    C-Guru
-                  </span>
-                  <span className="hidden sm:inline-block text-[10px] font-bold px-2 py-0.5 rounded-md border border-blue-500/30 bg-blue-500/10 text-blue-500">
-                    ACADEMY
-                  </span>
-                </div>
-              </div>
+              <CGuruBrandMark isDark={isDark} size="md" />
+              <span className={`font-display font-extrabold text-lg sm:text-xl tracking-wide uppercase ${
+                isDark ? 'text-white' : 'text-[#17231C]'
+              }`}>
+                C-Guru
+              </span>
             </div>
           </div>
 
@@ -262,12 +236,14 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <button
                   key={item.id}
                   onClick={() => setActiveTab(item.id)}
-                  className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all shrink-0 ${
+                  className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all shrink-0 border whitespace-nowrap ${
                     active
-                      ? 'bg-blue-600 text-white shadow-sm'
+                      ? isDark
+                        ? 'bg-blue-600 border-blue-600 text-white shadow-sm'
+                        : 'bg-[#3E5D4C] border-[#2C4437] text-[#FAFBF7] shadow-xs font-bold'
                       : isDark
-                      ? 'text-slate-300 hover:text-white hover:bg-[#1E222C]'
-                      : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100'
+                      ? 'border-transparent text-slate-300 hover:text-white hover:bg-[#1E222C]'
+                      : 'bg-[#E2EAE0]/75 border-[#CDD6C3] text-[#1B2C22] hover:bg-[#D4E0D1]'
                   }`}
                 >
                   <Icon className="w-4 h-4" />
@@ -281,7 +257,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             {/* Quick Language Dropdown on Header */}
             <div className="relative hidden md:flex items-center">
-              <Globe className="w-3.5 h-3.5 text-blue-400 absolute left-2 pointer-events-none" />
+              <Globe className={`w-3.5 h-3.5 absolute left-2 pointer-events-none ${isDark ? 'text-blue-400' : 'text-[#3E5D4C]'}`} />
               <select
                 value={selectedLanguageCode}
                 onChange={(e) => {
@@ -292,27 +268,27 @@ export const Navbar: React.FC<NavbarProps> = ({
                 className={`pl-6.5 pr-2.5 py-1.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer appearance-none ${
                   isDark
                     ? 'bg-[#191D26] border-[#2B313F] text-slate-200 hover:border-blue-500/50'
-                    : 'bg-slate-50 border-slate-200 text-slate-800 hover:border-blue-400'
+                    : 'bg-[#E2EAE0] border-[#B4C4AE] text-[#1B2C22] hover:bg-[#D4E0D1]'
                 }`}
-                title="Select Language"
+                title={isIndian ? 'भाषा चुनें' : 'Select Language'}
               >
-                <optgroup label="🔥 Most Popular (मुख्य भाषाएं)">
+                <optgroup label={isIndian ? '🔥 मुख्य भाषाएं' : '🔥 Most Popular'}>
                   {ALL_INDIAN_LANGUAGES.filter((l) => l.popular).map((item) => (
                     <option
                       key={item.code}
                       value={item.code}
-                      className={isDark ? 'bg-[#14171E] text-white' : 'bg-white text-slate-900'}
+                      className={isDark ? 'bg-[#14171E] text-white' : 'bg-[#FAFBF7] text-[#17231C]'}
                     >
                       {item.code === 'en' ? 'English' : `${item.native} (${item.name})`}
                     </option>
                   ))}
                 </optgroup>
-                <optgroup label="🇮🇳 Other Languages (अन्य भाषाएं)">
+                <optgroup label={isIndian ? '🇮🇳 अन्य भारतीय भाषाएं' : '🇮🇳 Other Languages'}>
                   {ALL_INDIAN_LANGUAGES.filter((l) => !l.popular).map((item) => (
                     <option
                       key={item.code}
                       value={item.code}
-                      className={isDark ? 'bg-[#14171E] text-white' : 'bg-white text-slate-900'}
+                      className={isDark ? 'bg-[#14171E] text-white' : 'bg-[#FAFBF7] text-[#17231C]'}
                     >
                       {item.native} ({item.name})
                     </option>
@@ -323,36 +299,25 @@ export const Navbar: React.FC<NavbarProps> = ({
 
             {/* Complete C Masterclass Badge */}
             <span
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border border-blue-500/30 bg-blue-500/10 text-blue-500 dark:text-blue-400 shadow-xs"
-              title="Complete C Masterclass Curriculum"
+              className={`hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border shadow-xs whitespace-nowrap ${
+                isDark
+                  ? 'border-blue-500/30 bg-blue-500/10 text-blue-400'
+                  : 'border-[#DFB999] bg-[#F7E8D8] text-[#6D3115]'
+              }`}
+              title={isIndian ? 'सम्पूर्ण C प्रोग्रामिंग मास्टरक्लास' : 'Complete C Masterclass Curriculum'}
             >
-              <Sparkles className="w-3.5 h-3.5 text-blue-500" />
-              <span>{lang === 'hi' ? 'C प्रोग्रामिंग मास्टरक्लास' : 'Complete C Masterclass'}</span>
+              <Sparkles className={`w-3.5 h-3.5 ${isDark ? 'text-blue-500' : 'text-[#AD5228]'}`} />
+              <span>{isIndian ? 'C प्रोग्रामिंग मास्टरक्लास' : 'Complete C Masterclass'}</span>
             </span>
-
-            
-
-            {/* 1-Click Database Connect Button (Admin Only) */}
-            {isAdmin && onOpenBackendConnect && (
-              <button
-                type="button"
-                onClick={onOpenBackendConnect}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
-                  isDark
-                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20'
-                    : 'border-emerald-500/30 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 shadow-xs'
-                }`}
-                title={lang === 'hi' ? '1-क्लिक बैकएंड व डेटाबेस कनेक्ट' : '1-Click Backend & Database Connect'}
-              >
-                <Database className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="hidden xl:inline">{lang === 'hi' ? 'डेटाबेस' : 'Database'}</span>
-              </button>
-            )}
 
             {!user && (
               <button
                 onClick={onOpenAuth}
-                className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-xs transition-all hover:scale-105 active:scale-95"
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold shadow-xs transition-all hover:scale-105 active:scale-95 border whitespace-nowrap ${
+                  isDark
+                    ? 'bg-blue-600 hover:bg-blue-500 border-blue-600 text-white'
+                    : 'bg-[#AD5228] hover:bg-[#94431E] border-[#8C3F1C] text-[#FAFBF7]'
+                }`}
               >
                 {navLabels.signIn}
               </button>
@@ -373,35 +338,33 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Drawer Panel */}
           <div
             className={`relative w-84 max-w-[88vw] h-full shadow-2xl z-10 flex flex-col justify-between border-r animate-in slide-in-from-left duration-200 ${
-              isDark ? 'bg-[#14171E] border-[#2B313F] text-white' : 'bg-white border-slate-200 text-slate-900'
+              isDark ? 'bg-[#14171E] border-[#2B313F] text-white' : 'bg-[#FAFBF7] border-[#CDD6C3] text-[#17231C]'
             }`}
           >
             {/* Drawer Header */}
             <div className={`p-4 sm:p-5 border-b flex items-center justify-between ${
-              isDark ? 'border-[#2B313F] bg-[#191D26]' : 'border-slate-200 bg-slate-50'
+              isDark ? 'border-[#2B313F] bg-[#191D26]' : 'border-[#CDD6C3] bg-[#E6EBE0]/75'
             }`}>
               <div className="flex items-center gap-3">
-                <img
-                  src="/c-guru-logo.png"
-                  alt="C-Guru Logo"
-                  className="w-10 h-10 rounded-xl object-contain bg-white p-0.5 shadow-sm border border-blue-500/30"
-                />
+                <CGuruBrandMark isDark={isDark} size="md" />
                 <div>
-                  <h3 className={`font-bold text-base tracking-tight ${
-                    isDark ? 'text-white' : 'text-slate-900'
+                  <h3 className={`font-display font-extrabold text-lg tracking-wide uppercase ${
+                    isDark ? 'text-white' : 'text-[#17231C]'
                   }`}>
-                    C-Guru Academy
+                    {isIndian ? 'C-Guru अकैडमी' : 'C-Guru Academy'}
                   </h3>
-                  <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-                    {lang === 'hi' ? 'सम्पूर्ण C प्रोग्रामिंग मास्टरक्लास' : 'Complete C Programming'}
+                  <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-[#3A4D41]'}`}>
+                    {isIndian ? 'सम्पूर्ण C प्रोग्रामिंग मास्टरक्लास' : 'Complete C Programming'}
                   </p>
                 </div>
               </div>
 
               <button
                 onClick={() => setIsSidebarOpen(false)}
-                className={`p-2 rounded-xl text-slate-400 hover:text-white transition-colors ${
-                  isDark ? 'hover:bg-[#252A36]' : 'hover:bg-slate-200 text-slate-600'
+                className={`p-2 rounded-xl border transition-colors ${
+                  isDark
+                    ? 'border-transparent text-slate-400 hover:text-white hover:bg-[#252A36]'
+                    : 'bg-[#E2EAE0] border-[#B4C4AE] text-[#1B2C22] hover:bg-[#D4E0D1]'
                 }`}
               >
                 <X className="w-5 h-5" />
@@ -413,7 +376,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               {/* 1. ALL APPLICATION FEATURES */}
               {allNavItems.map((group, gIdx) => (
                 <div key={gIdx} className="space-y-1.5">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-1">
+                  <span className={`text-[11px] font-bold uppercase tracking-wider px-1 ${isDark ? 'text-slate-400' : 'text-[#53665A]'}`}>
                     {group.category}
                   </span>
                   <div className="space-y-1">
@@ -424,19 +387,21 @@ export const Navbar: React.FC<NavbarProps> = ({
                         <button
                           key={item.id}
                           onClick={() => handleSelectTab(item.id)}
-                          className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-left transition-all ${
+                          className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-left transition-all border ${
                             active
-                              ? 'bg-blue-600 text-white font-semibold shadow-sm'
+                              ? isDark
+                                ? 'bg-blue-600 border-blue-600 text-white font-semibold shadow-sm'
+                                : 'bg-[#3E5D4C] border-[#2C4437] text-[#FAFBF7] font-bold shadow-xs'
                               : isDark
-                              ? 'text-slate-200 hover:text-white hover:bg-[#1E222C]'
-                              : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100'
+                              ? 'border-transparent text-slate-200 hover:text-white hover:bg-[#1E222C]'
+                              : 'bg-[#E2EAE0]/70 border-[#CDD6C3] text-[#1B2C22] hover:bg-[#D4E0D1]'
                           }`}
                         >
                           <div className="flex items-center gap-3 min-w-0">
                             <div className={`p-1.5 rounded-lg shrink-0 ${
                               active
-                                ? 'bg-white/20 text-white'
-                                : isDark ? 'bg-[#1E222C] text-blue-400' : 'bg-slate-200 text-blue-600'
+                                ? isDark ? 'bg-white/20 text-white' : 'bg-[#FAFBF7]/20 text-[#FAFBF7]'
+                                : isDark ? 'bg-[#1E222C] text-blue-400' : 'bg-[#FAFBF7] text-[#3E5D4C] border border-[#CDD6C3]'
                             }`}>
                               <Icon className="w-4 h-4" />
                             </div>
@@ -445,13 +410,19 @@ export const Navbar: React.FC<NavbarProps> = ({
                                 {item.label}
                               </div>
                               <div className={`text-[10px] truncate ${
-                                active ? 'text-white/80' : 'text-slate-400'
+                                active
+                                  ? isDark ? 'text-white/80' : 'text-[#E6EBE0]'
+                                  : isDark ? 'text-slate-400' : 'text-[#53665A]'
                               }`}>
                                 {item.desc}
                               </div>
                             </div>
                           </div>
-                          <ChevronRight className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-500'}`} />
+                          <ChevronRight className={`w-4 h-4 shrink-0 ${
+                            active
+                              ? isDark ? 'text-white' : 'text-[#FAFBF7]'
+                              : isDark ? 'text-slate-500' : 'text-[#53665A]'
+                          }`} />
                         </button>
                       );
                     })}
@@ -460,22 +431,22 @@ export const Navbar: React.FC<NavbarProps> = ({
               ))}
 
               {/* DIVIDER BETWEEN FEATURES AND SETTINGS */}
-              <div className="pt-2 border-t border-[#2B313F] space-y-3">
+              <div className={`pt-2 border-t space-y-3 ${isDark ? 'border-[#2B313F]' : 'border-[#CDD6C3]'}`}>
                 {/* 2. DEDICATED LANGUAGE SELECTOR */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between px-1">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                      {isIndian ? 'वेबसाइट की भाषा (Language)' : 'Website Language'}
+                    <span className={`text-[11px] font-bold uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-[#53665A]'}`}>
+                      {isIndian ? 'वेबसाइट की भाषा' : 'Website Language'}
                     </span>
-                    <span className="text-[10px] text-blue-400 font-semibold truncate max-w-[130px]">
+                    <span className={`text-[10px] font-semibold truncate max-w-[130px] ${isDark ? 'text-blue-400' : 'text-[#AD5228]'}`}>
                       {selectedLanguageCode === 'en' ? 'English (Global)' : getLanguageName(selectedLanguageCode)}
                     </span>
                   </div>
 
                   <div className={`p-2.5 rounded-xl border flex items-center gap-2 ${
-                    isDark ? 'bg-[#191D26] border-[#2B313F]' : 'bg-slate-50 border-slate-200'
+                    isDark ? 'bg-[#191D26] border-[#2B313F]' : 'bg-[#E2EAE0]/65 border-[#CDD6C3]'
                   }`}>
-                    <Globe className="w-4 h-4 text-blue-400 shrink-0" />
+                    <Globe className={`w-4 h-4 shrink-0 ${isDark ? 'text-blue-400' : 'text-[#3E5D4C]'}`} />
                     <select
                       value={selectedLanguageCode}
                       onChange={(e) => {
@@ -486,26 +457,26 @@ export const Navbar: React.FC<NavbarProps> = ({
                       className={`w-full py-1.5 px-2.5 rounded-lg border text-xs font-semibold appearance-none transition-colors cursor-pointer ${
                         isDark
                           ? 'bg-[#14171E] border-[#2B313F] text-white focus:border-blue-500'
-                          : 'bg-white border-slate-300 text-slate-900 focus:border-blue-500'
+                          : 'bg-[#FAFBF7] border-[#B4C4AE] text-[#17231C] focus:border-[#3E5D4C]'
                       }`}
                     >
-                      <optgroup label="🔥 Most Popular (मुख्य भाषाएं)">
+                      <optgroup label={isIndian ? '🔥 मुख्य भाषाएं' : '🔥 Most Popular'}>
                         {ALL_INDIAN_LANGUAGES.filter((l) => l.popular).map((item) => (
                           <option
                             key={item.code}
                             value={item.code}
-                            className={isDark ? 'bg-[#14171E] text-white' : 'bg-white text-slate-900'}
+                            className={isDark ? 'bg-[#14171E] text-white' : 'bg-[#FAFBF7] text-[#17231C]'}
                           >
                             {item.code === 'en' ? 'English' : `${item.native} (${item.name})`}
                           </option>
                         ))}
                       </optgroup>
-                      <optgroup label="🇮🇳 Other Languages (अन्य भाषाएं)">
+                      <optgroup label={isIndian ? '🇮🇳 अन्य भाषाएं' : '🇮🇳 Other Languages'}>
                         {ALL_INDIAN_LANGUAGES.filter((l) => !l.popular).map((item) => (
                           <option
                             key={item.code}
                             value={item.code}
-                            className={isDark ? 'bg-[#14171E] text-white' : 'bg-white text-slate-900'}
+                            className={isDark ? 'bg-[#14171E] text-white' : 'bg-[#FAFBF7] text-[#17231C]'}
                           >
                             {item.native} ({item.name})
                           </option>
@@ -521,49 +492,25 @@ export const Navbar: React.FC<NavbarProps> = ({
                   className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all border ${
                     isDark
                       ? 'bg-[#191D26] border-[#2B313F] text-slate-200 hover:bg-[#222733]'
-                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100 shadow-xs'
+                      : 'bg-[#E2EAE0] border-[#B4C4AE] text-[#1B2C22] hover:bg-[#D4E0D1] shadow-xs'
                   }`}
                 >
                   <div className="flex items-center gap-2.5">
-                    {isDark ? <Moon className="w-4 h-4 text-blue-400" /> : <Sun className="w-4 h-4 text-amber-500" />}
+                    {isDark ? <Moon className="w-4 h-4 text-blue-400" /> : <Sun className="w-4 h-4 text-[#AD5228]" />}
                     <span>
-                      {lang === 'hi'
+                      {isIndian
                         ? (isDark ? 'थीम: डार्क मोड (रात्रि)' : 'थीम: लाइट मोड (दिन)')
                         : (isDark ? 'Theme: Dark Mode' : 'Theme: Light Mode')}
                     </span>
                   </div>
-                  <span className="text-[10px] text-blue-400 font-semibold px-2 py-0.5 rounded-md border border-blue-500/20 bg-blue-500/10">
-                    {lang === 'hi' ? 'बदलें' : 'Switch'}
+                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border ${
+                    isDark
+                      ? 'text-blue-400 border-blue-500/20 bg-blue-500/10'
+                      : 'text-[#6D3115] border-[#DFB999] bg-[#F7E8D8]'
+                  }`}>
+                    {isIndian ? 'बदलें' : 'Switch'}
                   </span>
                 </button>
-
-                
-
-                {/* 1-Click Database & Backend Connect (Admin Only) */}
-                {isAdmin && onOpenBackendConnect && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsSidebarOpen(false);
-                      onOpenBackendConnect();
-                    }}
-                    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all border ${
-                      isDark
-                        ? 'bg-[#191D26] border-[#2B313F] text-slate-200 hover:bg-[#222733]'
-                        : 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100 shadow-xs'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <Database className="w-4 h-4 text-emerald-400" />
-                      <span>
-                        {lang === 'hi' ? '1-क्लिक डेटाबेस व बैकएंड (Admin)' : '1-Click Database & Backend (Admin)'}
-                      </span>
-                    </div>
-                    <span className="text-[10px] text-emerald-400 font-semibold px-2 py-0.5 rounded-md border border-emerald-500/20 bg-emerald-500/10">
-                      MongoDB
-                    </span>
-                  </button>
-                )}
 
                 {/* 4. PROFILE BUTTON AT THE VERY BOTTOM */}
                 <button
@@ -578,24 +525,26 @@ export const Navbar: React.FC<NavbarProps> = ({
                   className={`w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-xs font-semibold transition-all border ${
                     isDark
                       ? 'bg-[#191D26] border-[#2B313F] text-white hover:bg-[#222733] hover:border-blue-500/50 shadow-sm'
-                      : 'bg-white border-slate-200 text-slate-900 hover:bg-slate-50 hover:border-blue-400 shadow-xs'
+                      : 'bg-[#E2EAE0] border-[#B4C4AE] text-[#17231C] hover:bg-[#D4E0D1] shadow-xs'
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-xs">
+                    <div className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs shrink-0 shadow-xs ${
+                      isDark ? 'bg-blue-600 text-white' : 'bg-[#AD5228] text-[#FAFBF7] border border-[#8C3F1C]'
+                    }`}>
                       {user ? user.name.charAt(0).toUpperCase() : <User className="w-4 h-4" />}
                     </div>
                     <span className="text-sm font-bold truncate">
-                      {lang === 'hi' ? 'प्रोफ़ाइल (Profile)' : 'Profile'}
+                      {isIndian ? 'प्रोफ़ाइल' : 'Profile'}
                     </span>
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
                     {user ? (
-                      <span className="text-[11px] text-slate-300 truncate max-w-[110px]">{user.name}</span>
+                      <span className={`text-[11px] truncate max-w-[110px] ${isDark ? 'text-slate-300' : 'text-[#3A4D41]'}`}>{user.name}</span>
                     ) : (
-                      <span className="text-[11px] text-blue-400 font-bold">
-                        {lang === 'hi' ? 'लॉगिन करें' : 'Sign In'}
+                      <span className={`text-[11px] font-bold ${isDark ? 'text-blue-400' : 'text-[#AD5228]'}`}>
+                        {isIndian ? 'लॉगिन करें' : 'Sign In'}
                       </span>
                     )}
                     <ChevronRight className="w-4 h-4 text-slate-500" />
@@ -605,8 +554,8 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
 
             {/* Drawer Footer */}
-            <div className={`p-3.5 border-t text-center text-[11px] text-slate-400 ${
-              isDark ? 'border-[#2B313F] bg-[#191D26]' : 'border-slate-200 bg-slate-50'
+            <div className={`p-3.5 border-t text-center text-[11px] ${
+              isDark ? 'border-[#2B313F] bg-[#191D26] text-slate-400' : 'border-[#CDD6C3] bg-[#E6EBE0]/75 text-[#3A4D41]'
             }`}>
               <span>
                 {isIndian
@@ -628,33 +577,39 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           <div
             className={`relative w-full max-w-md rounded-2xl p-6 sm:p-7 border shadow-2xl z-10 space-y-5 animate-in zoom-in-95 duration-200 ${
-              isDark ? 'bg-[#181B24] border-[#2B313F] text-white' : 'bg-white border-slate-200 text-slate-900'
+              isDark ? 'bg-[#181B24] border-[#2B313F] text-white' : 'bg-[#FAFBF7] border-[#CDD6C3] text-[#17231C]'
             }`}
           >
             {/* Header */}
             <div className={`flex items-center justify-between pb-3 border-b ${
-              isDark ? 'border-[#2B313F]' : 'border-slate-200'
+              isDark ? 'border-[#2B313F]' : 'border-[#CDD6C3]'
             }`}>
               <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-blue-600/10 text-blue-500 border border-blue-500/20">
+                <div className={`p-2 rounded-xl border ${
+                  isDark
+                    ? 'bg-blue-600/10 text-blue-500 border-blue-500/20'
+                    : 'bg-[#F7E8D8] text-[#AD5228] border-[#DFB999]'
+                }`}>
                   <User className="w-5 h-5" />
                 </div>
                 <div>
                   <h3 className={`font-bold text-lg tracking-tight ${
-                    isDark ? 'text-white' : 'text-slate-900'
+                    isDark ? 'text-white' : 'text-[#17231C]'
                   }`}>
-                    {lang === 'hi' ? 'विद्यार्थी प्रोफ़ाइल' : 'Student Profile'}
+                    {isIndian ? 'विद्यार्थी प्रोफ़ाइल' : 'Student Profile'}
                   </h3>
-                  <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-                    {lang === 'hi' ? 'खाता विवरण और अध्ययन प्रगति' : 'Account details & progress'}
+                  <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-[#3A4D41]'}`}>
+                    {isIndian ? 'खाता विवरण और अध्ययन प्रगति' : 'Account details & progress'}
                   </p>
                 </div>
               </div>
 
               <button
                 onClick={() => setShowProfileModal(false)}
-                className={`p-2 rounded-xl transition-colors ${
-                  isDark ? 'text-slate-400 hover:text-white hover:bg-[#252A36]' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
+                className={`p-2 rounded-xl border transition-colors ${
+                  isDark
+                    ? 'border-transparent text-slate-400 hover:text-white hover:bg-[#252A36]'
+                    : 'bg-[#E2EAE0] border-[#B4C4AE] text-[#1B2C22] hover:bg-[#D4E0D1]'
                 }`}
               >
                 <X className="w-5 h-5" />
@@ -665,22 +620,28 @@ export const Navbar: React.FC<NavbarProps> = ({
             {user ? (
               <div className="space-y-4">
                 <div className="flex items-center gap-4">
-                  <div className="w-16 h-16 rounded-2xl bg-blue-600 text-white font-extrabold text-2xl flex items-center justify-center shadow-md shrink-0">
+                  <div className={`w-16 h-16 rounded-2xl font-extrabold text-2xl flex items-center justify-center shadow-md shrink-0 ${
+                    isDark ? 'bg-blue-600 text-white' : 'bg-[#3E5D4C] text-[#FAFBF7] border border-[#2C4437]'
+                  }`}>
                     {user.name.charAt(0).toUpperCase()}
                   </div>
                   <div className="min-w-0 flex-1">
                     <h4 className={`text-lg font-bold truncate ${
-                      isDark ? 'text-white' : 'text-slate-900'
+                      isDark ? 'text-white' : 'text-[#17231C]'
                     }`}>{user.name}</h4>
                     <p className={`text-xs truncate font-mono ${
-                      isDark ? 'text-slate-300' : 'text-slate-600'
+                      isDark ? 'text-slate-300' : 'text-[#3A4D41]'
                     }`}>{user.email || user.phone}</p>
                     <div className="flex items-center gap-2 pt-1">
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-blue-500/10 text-blue-500 border border-blue-500/20">
-                        {user.role === 'admin' ? (lang === 'hi' ? 'एडमिन' : 'Admin') : (lang === 'hi' ? 'विद्यार्थी' : 'Student')}
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${
+                        isDark
+                          ? 'bg-blue-500/10 text-blue-500 border-blue-500/20'
+                          : 'bg-[#F7E8D8] text-[#6D3115] border-[#DFB999]'
+                      }`}>
+                        {isIndian ? 'विद्यार्थी' : 'Student'}
                       </span>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
-                        {lang === 'hi' ? 'सम्पूर्ण पाठ्यक्रम एक्सेस' : 'Full Curriculum Access'}
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
+                        {isIndian ? 'सम्पूर्ण पाठ्यक्रम एक्सेस' : 'Full Curriculum Access'}
                       </span>
                     </div>
                   </div>
@@ -688,24 +649,26 @@ export const Navbar: React.FC<NavbarProps> = ({
 
                 {/* Details Breakdown */}
                 <div className={`p-4 rounded-xl border space-y-2.5 text-xs ${
-                  isDark ? 'bg-[#13161D] border-[#2B313F] text-slate-200' : 'bg-slate-50 border-slate-200 text-slate-800'
+                  isDark ? 'bg-[#13161D] border-[#2B313F] text-slate-200' : 'bg-[#E6EBE0]/65 border-[#CDD6C3] text-[#17231C]'
                 }`}>
                   <div className="flex justify-between items-center">
-                    <span className={isDark ? 'text-slate-400' : 'text-slate-600'}>
-                      {lang === 'hi' ? 'नामांकित कोर्स:' : 'Course Enrolled:'}
+                    <span className={isDark ? 'text-slate-400' : 'text-[#3A4D41]'}>
+                      {isIndian ? 'नामांकित कोर्स:' : 'Course Enrolled:'}
                     </span>
-                    <span className="font-semibold text-blue-600 truncate max-w-[200px]">{user.course || 'Complete C Masterclass'}</span>
+                    <span className={`font-semibold truncate max-w-[200px] ${isDark ? 'text-blue-400' : 'text-[#AD5228]'}`}>
+                      {isIndian ? 'सम्पूर्ण C प्रोग्रामिंग मास्टरक्लास' : (user.course || 'Complete C Masterclass')}
+                    </span>
                   </div>
                   <div className="flex justify-between items-center">
-                    <span className={isDark ? 'text-slate-400' : 'text-slate-600'}>
-                      {lang === 'hi' ? 'पूर्ण किए गए अध्याय:' : 'Modules Completed:'}
+                    <span className={isDark ? 'text-slate-400' : 'text-[#3A4D41]'}>
+                      {isIndian ? 'पूर्ण किए गए अध्याय:' : 'Modules Completed:'}
                     </span>
-                    <span className={`font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>{completedCount} / {totalTopics} ({percent}%)</span>
+                    <span className={`font-bold ${isDark ? 'text-white' : 'text-[#17231C]'}`}>{completedCount} / {totalTopics} ({percent}%)</span>
                   </div>
                   {/* Progress bar */}
-                  <div className="w-full h-2 rounded-full bg-[#2B313F] overflow-hidden">
+                  <div className={`w-full h-2 rounded-full overflow-hidden ${isDark ? 'bg-[#2B313F]' : 'bg-[#CDD6C3]'}`}>
                     <div
-                      className="h-full rounded-full bg-blue-600 transition-all duration-300"
+                      className={`h-full rounded-full transition-all duration-300 ${isDark ? 'bg-blue-600' : 'bg-[#3E5D4C]'}`}
                       style={{ width: `${Math.max(5, percent)}%` }}
                     />
                   </div>
@@ -718,10 +681,14 @@ export const Navbar: React.FC<NavbarProps> = ({
                       setShowProfileModal(false);
                       setActiveTab('dashboard');
                     }}
-                    className="w-full py-2.5 rounded-xl font-semibold text-xs bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center gap-2 shadow-sm transition-all active:scale-95"
+                    className={`w-full py-2.5 rounded-xl font-semibold text-xs flex items-center justify-center gap-2 shadow-sm transition-all active:scale-95 border ${
+                      isDark
+                        ? 'bg-blue-600 hover:bg-blue-500 border-blue-600 text-white'
+                        : 'bg-[#AD5228] hover:bg-[#94431E] border-[#8C3F1C] text-[#FAFBF7]'
+                    }`}
                   >
                     <LayoutDashboard className="w-4 h-4" />
-                    <span>{lang === 'hi' ? 'पूरा डैशबोर्ड और प्रमाणपत्र देखें' : 'View Full Dashboard & Certificate'}</span>
+                    <span>{isIndian ? 'पूरा डैशबोर्ड और प्रमाणपत्र देखें' : 'View Full Dashboard & Certificate'}</span>
                   </button>
 
                   <button
@@ -729,27 +696,35 @@ export const Navbar: React.FC<NavbarProps> = ({
                       setShowProfileModal(false);
                       onLogout();
                     }}
-                    className="w-full py-2.5 rounded-xl font-semibold text-xs border border-rose-500/30 bg-rose-500/10 text-rose-400 hover:bg-rose-500 hover:text-white flex items-center justify-center gap-2 transition-all shadow-xs"
+                    className={`w-full py-2.5 rounded-xl font-semibold text-xs border flex items-center justify-center gap-2 transition-all shadow-xs ${
+                      isDark
+                        ? 'border-rose-500/30 bg-rose-500/10 text-rose-400 hover:bg-rose-500 hover:text-white'
+                        : 'border-[#B4C4AE] bg-[#E2EAE0] text-[#9F1239] hover:bg-rose-600 hover:text-white hover:border-rose-600'
+                    }`}
                   >
                     <LogOut className="w-4 h-4" />
-                    <span>{lang === 'hi' ? 'अकाउंट से लॉगआउट करें' : 'Logout from Account'}</span>
+                    <span>{isIndian ? 'अकाउंट से लॉगआउट करें' : 'Logout from Account'}</span>
                   </button>
                 </div>
               </div>
             ) : (
               <div className="text-center py-4 space-y-3">
-                <p className="text-xs text-slate-400">
-                  {lang === 'hi' ? 'आप अभी अतिथि के रूप में देख रहे हैं।' : 'You are currently browsing as a guest.'}
+                <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-[#3A4D41]'}`}>
+                  {isIndian ? 'आप अभी अतिथि के रूप में देख रहे हैं।' : 'You are currently browsing as a guest.'}
                 </p>
                 <button
                   onClick={() => {
                     setShowProfileModal(false);
                     onOpenAuth();
                   }}
-                  className="w-full py-2.5 rounded-xl font-semibold text-xs bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center gap-2 shadow-sm"
+                  className={`w-full py-2.5 rounded-xl font-semibold text-xs flex items-center justify-center gap-2 shadow-sm border ${
+                    isDark
+                      ? 'bg-blue-600 hover:bg-blue-500 border-blue-600 text-white'
+                      : 'bg-[#AD5228] hover:bg-[#94431E] border-[#8C3F1C] text-[#FAFBF7]'
+                  }`}
                 >
                   <User className="w-4 h-4" />
-                  <span>{lang === 'hi' ? 'लॉगिन / नया खाता बनाएं' : 'Sign In / Register'}</span>
+                  <span>{isIndian ? 'लॉगिन / नया खाता बनाएं' : 'Sign In / Register'}</span>
                 </button>
               </div>
             )}
@@ -762,7 +737,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         className={`md:hidden fixed bottom-0 left-0 right-0 z-40 border-t backdrop-blur-md transition-colors ${
           isDark
             ? 'bg-[#14171E]/95 border-[#2B313F] text-slate-300'
-            : 'bg-white/95 border-slate-200 text-slate-700 shadow-lg'
+            : 'bg-[#FAFBF7]/95 border-[#CDD6C3] text-[#3A4D41] shadow-lg'
         }`}
         style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
       >
@@ -776,13 +751,17 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={() => setActiveTab(item.id)}
                 className={`flex flex-col items-center justify-center h-full w-full py-1 transition-colors ${
                   active
-                    ? 'text-blue-600 font-bold'
+                    ? isDark ? 'text-blue-600 font-bold' : 'text-[#9C431C] font-bold'
                     : isDark
                     ? 'text-slate-400 hover:text-white'
-                    : 'text-slate-500 hover:text-slate-900'
+                    : 'text-[#4B5F53] hover:text-[#17231C]'
                 }`}
               >
-                <div className={`p-1 rounded-lg transition-transform ${active ? 'scale-110 bg-blue-500/10' : ''}`}>
+                <div className={`p-1 rounded-lg transition-transform ${
+                  active
+                    ? isDark ? 'scale-110 bg-blue-500/10' : 'scale-110 bg-[#F7E8D8]'
+                    : ''
+                }`}>
                   <Icon className="w-4 h-4" />
                 </div>
                 <span className="text-[10px] mt-0.5 tracking-tight truncate max-w-[58px]">

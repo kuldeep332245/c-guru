@@ -28,8 +28,7 @@ import { Dashboard } from './components/Dashboard';
 import { HomePage } from './components/HomePage';
 import { AuthModal } from './components/AuthModal';
 import { WelcomePage } from './components/WelcomePage';
-import { GitHubSyncModal } from './components/GitHubSyncModal';
-import { BackendConnectModal } from './components/BackendConnectModal';
+import { AdminPortalPage } from './components/AdminPortalPage';
 import { C_TOPICS } from './data/cTopics';
 import { Topic, User, UserProgress } from './types';
 import {
@@ -49,7 +48,7 @@ export default function App() {
     const saved = localStorage.getItem('cguru_lang');
     return saved || 'en';
   });
-  const effectiveLang: 'hi' | 'en' = lang === 'hi' ? 'hi' : 'en';
+  const effectiveLang: 'hi' | 'en' = lang !== 'en' ? 'hi' : 'en';
   const navLabels = getNavLabels(lang);
   const [isDark, setIsDark] = useState<boolean>(() => {
     const saved = localStorage.getItem('cguru_dark_theme');
@@ -57,15 +56,23 @@ export default function App() {
     return saved !== null ? saved === 'true' : false;
   });
 
+  const [isAdminPortalRoute, setIsAdminPortalRoute] = useState<boolean>(() => {
+    try {
+      return window.location.pathname.replace(/\/+$/, '') === '/cguru-admin-deploy';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setIsAdminPortalRoute(window.location.pathname.replace(/\/+$/, '') === '/cguru-admin-deploy');
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
   const [user, setUser] = useState<User | null>(() => getActiveUser());
-  const isAdminUser = Boolean(
-    user && (
-      user.role === 'admin' ||
-      (user as any).isAdmin ||
-      user.email === 'kuldeep0203singh@gmail.com' ||
-      user.phone === '9876543210'
-    )
-  );
   const [authMode, setAuthMode] = useState<'login' | 'register'>('register');
   const [userProgress, setUserProgress] = useState<UserProgress>(() => {
     const u = getActiveUser();
@@ -76,8 +83,6 @@ export default function App() {
   const [compilerCode, setCompilerCode] = useState<string>('');
   const [selectedFlowchartId, setSelectedFlowchartId] = useState<string | undefined>(undefined);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [isGitHubModalOpen, setIsGitHubModalOpen] = useState(false);
-  const [isBackendModalOpen, setIsBackendModalOpen] = useState(false);
   const [authToast, setAuthToast] = useState<string | null>(null);
   const [securityToast, setSecurityToast] = useState<string | null>(null);
   const [screenShieldActive, setScreenShieldActive] = useState<boolean>(false);
@@ -110,9 +115,13 @@ export default function App() {
         <div className="fixed inset-0 z-[99999] bg-black flex items-center justify-center p-6 text-center animate-in fade-in duration-75">
           <div className="max-w-sm space-y-2 text-white">
             <ShieldAlert className="w-12 h-12 text-rose-500 mx-auto animate-pulse" />
-            <h3 className="text-base font-bold text-rose-400">स्क्रीनशॉट अवरुद्ध (Screenshot Blocked)</h3>
+            <h3 className="text-base font-bold text-rose-400">
+              {effectiveLang === 'hi' ? 'स्क्रीनशॉट अवरुद्ध' : 'Screenshot Blocked'}
+            </h3>
             <p className="text-[11px] text-slate-400">
-              C-Guru Academy सामग्री सुरक्षा नीति: डिजिटल गोपनीयता और कॉपीराइट सुरक्षा सक्रिय है।
+              {effectiveLang === 'hi'
+                ? 'C-Guru अकैडमी सामग्री सुरक्षा नीति: डिजिटल गोपनीयता और कॉपीराइट सुरक्षा सक्रिय है।'
+                : 'C-Guru Academy content security policy: copyright protection is active.'}
             </p>
           </div>
         </div>
@@ -156,7 +165,11 @@ export default function App() {
     setUserProgress(getUserProgress(newUser.id));
     setIsAuthModalOpen(false);
     setActiveTab('home');
-    setAuthToast(`Welcome, ${newUser.name}! Logged in successfully.`);
+    setAuthToast(
+      effectiveLang === 'hi'
+        ? `स्वागत है, ${newUser.name}! सफलतापूर्वक लॉगिन हो गया।`
+        : `Welcome, ${newUser.name}! Logged in successfully.`
+    );
     setTimeout(() => {
       setAuthToast(null);
     }, 3500);
@@ -302,10 +315,26 @@ export default function App() {
     setUserProgress(empty);
   };
 
+  // Dedicated Hidden Admin Route (/cguru-admin-deploy) - never linked anywhere in student UI
+  if (isAdminPortalRoute) {
+    return (
+      <AdminPortalPage
+        isDark={isDark}
+        setIsDark={setIsDark}
+        lang={effectiveLang}
+        setLang={setLang}
+        onExitToSite={() => {
+          window.history.pushState({}, '', '/');
+          setIsAdminPortalRoute(false);
+        }}
+      />
+    );
+  }
+
   // When user is not logged in, show Welcome Page directly with details and registration/login
   if (!user) {
     return (
-      <div className={`min-h-screen ${isDark ? 'bg-[#121419] text-white' : 'bg-[#F8FAFC] text-slate-900'}`}>
+      <div className={`min-h-screen ${isDark ? 'bg-[#121419] text-white' : 'bg-[#F2F4EC] text-[#17231C]'}`}>
         {/* Top 1-Line Success Toast */}
         {authToast && (
           <div className="fixed top-3 left-1/2 -translate-x-1/2 z-50 max-w-md w-[92%] px-4 py-2.5 rounded-xl border border-emerald-500/30 bg-emerald-600 text-white shadow-xl flex items-center justify-between gap-3 text-xs font-semibold animate-in slide-in-from-top duration-300">
@@ -331,9 +360,8 @@ export default function App() {
           lang={lang}
           setLang={setLang}
           setIsDark={setIsDark}
-          onOpenGitHubExport={() => setIsGitHubModalOpen(true)}
-          onOpenBackendConnect={() => setIsBackendModalOpen(true)}
         />
+
 
         {/* Unified Login & Registration Modal */}
         <AuthModal
@@ -345,23 +373,6 @@ export default function App() {
           lang={lang}
         />
 
-        {/* 1-Click GitHub Sync & Code Export Modal */}
-        <GitHubSyncModal
-          isOpen={isGitHubModalOpen}
-          onClose={() => setIsGitHubModalOpen(false)}
-          isDark={isDark}
-          lang={lang}
-        />
-
-        {/* 1-Click Backend & Database Control Modal */}
-        <BackendConnectModal
-          isOpen={isBackendModalOpen}
-          onClose={() => setIsBackendModalOpen(false)}
-          isDark={isDark}
-          lang={lang}
-        />
-
-
         {/* Security Shield & Anti-Screenshot Overlay */}
         {renderSecurityShields()}
       </div>
@@ -370,8 +381,8 @@ export default function App() {
 
   return (
     <div
-      className={`min-h-screen flex flex-col transition-colors selection:bg-[#2563EB] selection:text-white ${
-        isDark ? 'bg-[#121419] text-[#F8FAFC]' : 'bg-[#F8FAFC] text-[#0F172A]'
+      className={`min-h-screen flex flex-col transition-colors selection:bg-[#F7E8D8] selection:text-[#6D3115] ${
+        isDark ? 'bg-[#121419] text-[#F8FAFC]' : 'bg-[#F2F4EC] text-[#17231C]'
       }`}
     >
       {/* Top 1-Line Success Toast */}
@@ -406,8 +417,6 @@ export default function App() {
         }}
         onOpenPayment={() => {}}
         onLogout={handleLogout}
-        onOpenGitHubExport={isAdminUser ? () => setIsGitHubModalOpen(true) : undefined}
-        onOpenBackendConnect={isAdminUser ? () => setIsBackendModalOpen(true) : undefined}
         completedCount={userProgress.completedTopicIds.length}
         totalTopics={C_TOPICS.length}
       />
@@ -536,32 +545,12 @@ export default function App() {
         lang={effectiveLang}
       />
 
-      {/* 1-Click GitHub Sync & Code Export Modal (Admin Only) */}
-      {isAdminUser && (
-        <GitHubSyncModal
-          isOpen={isGitHubModalOpen}
-          onClose={() => setIsGitHubModalOpen(false)}
-          isDark={isDark}
-          lang={lang}
-        />
-      )}
-
-      {/* 1-Click Backend & Database Control Modal (Admin Only) */}
-      {isAdminUser && (
-        <BackendConnectModal
-          isOpen={isBackendModalOpen}
-          onClose={() => setIsBackendModalOpen(false)}
-          isDark={isDark}
-          lang={lang}
-        />
-      )}
-
       {/* Mobile Bottom Navigation Bar (Ultra-clean 1-tap navigation for phone users) */}
       <nav
         className={`md:hidden fixed bottom-0 left-0 right-0 z-40 border-t backdrop-blur-xl px-1.5 py-1 transition-colors ${
           isDark
             ? 'bg-[#14171E]/95 border-[#2B313F] text-slate-300'
-            : 'bg-white/95 border-slate-200 text-slate-600'
+            : 'bg-[#FAFBF7]/95 border-[#CDD6C3] text-[#3A4D41]'
         }`}
         style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 4px)' }}
       >
@@ -584,11 +573,17 @@ export default function App() {
                 }}
                 className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-xl transition-all ${
                   active
-                    ? 'text-blue-500 font-bold scale-105'
-                    : isDark ? 'text-slate-400 hover:text-slate-200' : 'text-slate-500 hover:text-slate-900'
+                    ? isDark
+                      ? 'text-blue-500 font-bold scale-105'
+                      : 'text-[#9C431C] font-bold scale-105'
+                    : isDark ? 'text-slate-400 hover:text-slate-200' : 'text-[#4B5F53] hover:text-[#17231C]'
                 }`}
               >
-                <div className={`p-1 rounded-lg ${active ? 'bg-blue-500/10' : ''}`}>
+                <div className={`p-1 rounded-lg ${
+                  active
+                    ? isDark ? 'bg-blue-500/10' : 'bg-[#F7E8D8] border border-[#DFB999]'
+                    : ''
+                }`}>
                   <Icon className="w-5 h-5" />
                 </div>
                 <span className="text-[10px] tracking-tight">{item.label}</span>
@@ -603,7 +598,7 @@ export default function App() {
         className={`mt-auto border-t py-4 sm:py-5 transition-colors ${
           isDark
             ? 'bg-[#14171E] border-[#2B313F] text-slate-300'
-            : 'bg-white border-slate-200 text-slate-600'
+            : 'bg-[#FAFBF7] border-[#CDD6C3] text-[#3A4D41]'
         }`}
         style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 84px)' }}
       >
@@ -612,21 +607,23 @@ export default function App() {
             <img
               src="/c-guru-logo.png"
               alt="C-Guru"
-              className="w-7 h-7 rounded-lg object-contain bg-white p-0.5 shadow-xs border border-blue-500/20"
+              className={`w-7 h-7 rounded-lg object-contain bg-white p-0.5 shadow-xs border ${
+                isDark ? 'border-blue-500/20' : 'border-[#CDD6C3]'
+              }`}
             />
-            <span className={`font-bold text-sm tracking-tight ${isDark ? 'text-white' : 'text-slate-800'}`}>
-              C-Guru Academy
+            <span className={`font-bold text-sm tracking-tight ${isDark ? 'text-white' : 'text-[#17231C]'}`}>
+              {effectiveLang === 'hi' ? 'C-Guru अकैडमी' : 'C-Guru Academy'}
             </span>
-            <span className="text-slate-400">
-              • {lang === 'en' ? 'Complete C Programming Course' : 'सम्पूर्ण C प्रोग्रामिंग कोर्स'}
+            <span className={isDark ? 'text-slate-400' : 'text-[#53665A]'}>
+              • {effectiveLang === 'en' ? 'Complete C Programming Course' : 'सम्पूर्ण C प्रोग्रामिंग कोर्स'}
             </span>
           </div>
 
-          <div className="flex items-center gap-2 text-slate-400 text-xs">
-            <span>Modern C Programming Platform</span>
+          <div className={`flex items-center gap-2 text-xs ${isDark ? 'text-slate-400' : 'text-[#53665A]'}`}>
+            <span>{effectiveLang === 'hi' ? 'आधुनिक C प्रोग्रामिंग प्लेटफ़ॉर्म' : 'Modern C Programming Platform'}</span>
             <span>•</span>
-            <span className="text-blue-400 font-semibold">
-              {lang === 'en' ? '🌐 English Global Edition' : `🇮🇳 ${getLanguageName(lang)}`}
+            <span className={`font-semibold ${isDark ? 'text-blue-400' : 'text-[#3E5D4C]'}`}>
+              {effectiveLang === 'en' ? '🌐 English Global Edition' : `🇮🇳 ${getLanguageName(lang)}`}
             </span>
           </div>
         </div>

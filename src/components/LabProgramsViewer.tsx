@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { LAB_QUESTIONS } from '../data/labQuestions';
 import { LabQuestion } from '../types';
+import { translateCategory, translateDifficulty } from '../utils/i18nHelpers';
 
 interface LabProgramsViewerProps {
   isDark: boolean;
@@ -90,12 +91,16 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
         className={`rounded-3xl p-6 sm:p-8 border shadow-xl relative overflow-hidden transition-all ${
           isDark
             ? 'bg-gradient-to-br from-slate-900 via-[#182030] to-blue-950/40 border-slate-800'
-            : 'bg-gradient-to-br from-blue-50/80 via-white to-indigo-50/60 border-blue-100'
+            : 'bg-[#FAFBF7] border-[#CDD6C3]'
         }`}
       >
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
           <div className="space-y-2 max-w-2xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold bg-blue-500/10 text-blue-500 border border-blue-500/20">
+            <div className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold border ${
+              isDark
+                ? 'bg-blue-500/10 text-blue-500 border-blue-500/20'
+                : 'bg-[#F7E8D8] text-[#6D3115] border-[#DFB999]'
+            }`}>
               <FlaskConical className="w-3.5 h-3.5" />
               <span>
                 {isHindi
@@ -106,7 +111,7 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
 
             <h1
               className={`text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight ${
-                isDark ? 'text-white' : 'text-slate-900'
+                isDark ? 'text-white' : 'text-[#17231C]'
               }`}
             >
               {isHindi
@@ -116,7 +121,7 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
 
             <p
               className={`text-xs sm:text-sm leading-relaxed ${
-                isDark ? 'text-slate-300' : 'text-slate-600'
+                isDark ? 'text-slate-300' : 'text-[#3A4D41]'
               }`}
             >
               {isHindi
@@ -130,13 +135,13 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
               className={`px-4 py-3 rounded-2xl border text-center ${
                 isDark
                   ? 'bg-slate-950/60 border-slate-800 text-slate-200'
-                  : 'bg-white border-slate-200 text-slate-800 shadow-sm'
+                  : 'bg-[#E2EAE0] border-[#B4C4AE] text-[#1B2C22] shadow-xs'
               }`}
             >
-              <div className="text-2xl font-black text-blue-500">
+              <div className={`text-2xl font-black ${isDark ? 'text-blue-500' : 'text-[#3E5D4C]'}`}>
                 {LAB_QUESTIONS.length}
               </div>
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              <div className={`text-[10px] font-bold uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-[#3A4D41]'}`}>
                 {isHindi ? 'लैब प्रश्न' : 'Lab Programs'}
               </div>
             </div>
@@ -145,11 +150,11 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
               className={`px-4 py-3 rounded-2xl border text-center ${
                 isDark
                   ? 'bg-slate-950/60 border-slate-800 text-slate-200'
-                  : 'bg-white border-slate-200 text-slate-800 shadow-sm'
+                  : 'bg-[#F7E8D8] border-[#DFB999] text-[#6D3115] shadow-xs'
               }`}
             >
-              <div className="text-2xl font-black text-emerald-500">100%</div>
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              <div className={`text-2xl font-black ${isDark ? 'text-emerald-500' : 'text-[#AD5228]'}`}>100%</div>
+              <div className={`text-[10px] font-bold uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-[#6D3115]'}`}>
                 {isHindi ? 'सॉल्यूशंस' : 'With Viva'}
               </div>
             </div>
@@ -162,7 +167,7 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
           {/* Search Bar */}
           <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none ${isDark ? 'text-slate-400' : 'text-[#53665A]'}`} />
             <input
               type="text"
               value={searchQuery}
@@ -175,12 +180,12 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
               className={`w-full pl-10 pr-4 py-2.5 rounded-2xl border text-xs sm:text-sm outline-none transition-all ${
                 isDark
                   ? 'bg-slate-900 border-slate-800 text-white placeholder-slate-500 focus:border-blue-500'
-                  : 'bg-white border-slate-200 text-slate-900 placeholder-slate-400 focus:border-blue-500 shadow-xs'
+                  : 'bg-[#FCFDF9] border-[#B4C4AE] text-[#17231C] placeholder-[#53665A] focus:border-[#3E5D4C] shadow-xs'
               }`}
             />
           </div>
 
-          <span className="text-xs text-slate-400 font-medium">
+          <span className={`text-xs font-medium ${isDark ? 'text-slate-400' : 'text-[#3A4D41]'}`}>
             {isHindi
               ? `${filteredQuestions.length} प्रश्न उपलब्ध`
               : `${filteredQuestions.length} Questions Available`}
@@ -195,15 +200,17 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
               <button
                 key={cat}
                 onClick={() => setSelectedCategory(cat)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all border ${
                   active
-                    ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20 scale-102'
+                    ? isDark
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-md shadow-blue-500/20 scale-102'
+                      : 'bg-[#3E5D4C] text-[#FAFBF7] border-[#2C4437] shadow-sm scale-102'
                     : isDark
-                    ? 'bg-slate-900/80 text-slate-300 hover:bg-slate-800 border border-slate-800'
-                    : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200 shadow-xs'
+                    ? 'bg-slate-900/80 text-slate-300 hover:bg-slate-800 border-slate-800'
+                    : 'bg-[#E2EAE0] text-[#1B2C22] hover:bg-[#D4E0D1] border-[#B4C4AE] shadow-xs'
                 }`}
               >
-                {cat === 'All' ? (isHindi ? 'सभी टॉपिक्स' : 'All Topics') : cat}
+                {cat === 'All' ? (isHindi ? 'सभी टॉपिक्स' : 'All Topics') : translateCategory(cat, isHindi)}
               </button>
             );
           })}
@@ -215,12 +222,12 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
         {/* Left Column: Question Index List */}
         <div className="lg:col-span-4 space-y-2">
           <div className="flex items-center justify-between px-1">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-              <Layers className="w-3.5 h-3.5 text-blue-500" />
+            <span className={`text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 ${isDark ? 'text-slate-400' : 'text-[#3A4D41]'}`}>
+              <Layers className={`w-3.5 h-3.5 ${isDark ? 'text-blue-500' : 'text-[#AD5228]'}`} />
               {isHindi ? 'प्रैक्टिकल इंडेक्स' : 'Practical Syllabus List'}
             </span>
-            <span className="text-[11px] text-slate-400">
-              #{activeQuestion.number} of {LAB_QUESTIONS.length}
+            <span className={`text-[11px] font-semibold ${isDark ? 'text-slate-400' : 'text-[#53665A]'}`}>
+              {isHindi ? `प्रश्न #${activeQuestion.number} / ${LAB_QUESTIONS.length}` : `#${activeQuestion.number} of ${LAB_QUESTIONS.length}`}
             </span>
           </div>
 
@@ -228,11 +235,11 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
             className={`rounded-2xl border p-2 max-h-[750px] overflow-y-auto space-y-1.5 ${
               isDark
                 ? 'bg-slate-900/60 border-slate-800'
-                : 'bg-slate-50/70 border-slate-200'
+                : 'bg-[#FAFBF7] border-[#CDD6C3]'
             }`}
           >
             {filteredQuestions.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-400">
+              <div className={`p-6 text-center text-xs ${isDark ? 'text-slate-400' : 'text-[#53665A]'}`}>
                 {isHindi ? 'कोई प्रश्न नहीं मिला।' : 'No matching questions found.'}
               </div>
             ) : (
@@ -249,19 +256,21 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
                       isSelected
                         ? isDark
                           ? 'bg-blue-600/15 border-blue-500/50 text-white shadow-sm ring-1 ring-blue-500/30'
-                          : 'bg-blue-50 border-blue-400 text-blue-900 shadow-sm ring-1 ring-blue-400/30'
+                          : 'bg-[#E4ECE1] border-[#3E5D4C] text-[#17231C] shadow-sm ring-1 ring-[#3E5D4C]/30'
                         : isDark
                         ? 'bg-slate-900/80 border-slate-800/80 text-slate-300 hover:bg-slate-800/80 hover:border-slate-700'
-                        : 'bg-white border-slate-200/90 text-slate-700 hover:bg-slate-100 hover:border-slate-300'
+                        : 'bg-[#E6EBE0] border-[#C4CFBA] text-[#17231C] hover:bg-[#D4E0D1]'
                     }`}
                   >
                     <div
                       className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-extrabold shrink-0 mt-0.5 ${
                         isSelected
-                          ? 'bg-blue-500 text-white shadow-xs'
+                          ? isDark
+                            ? 'bg-blue-500 text-white shadow-xs'
+                            : 'bg-[#3E5D4C] text-[#FAFBF7] shadow-xs'
                           : isDark
                           ? 'bg-slate-800 text-slate-300'
-                          : 'bg-slate-200 text-slate-700'
+                          : 'bg-[#FAFBF7] text-[#1B2C22] border border-[#C4CFBA]'
                       }`}
                     >
                       {q.number}
@@ -269,33 +278,39 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 mb-0.5">
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-blue-500/10 text-blue-400 border border-blue-500/20 truncate">
-                          {q.category}
+                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md border truncate ${
+                          isDark
+                            ? 'bg-blue-500/10 text-blue-400 border-blue-500/20'
+                            : 'bg-[#FAFBF7] text-[#1B2C22] border-[#CDD6C3]'
+                        }`}>
+                          {translateCategory(q.category, isHindi)}
                         </span>
                         <span
                           className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md ${
                             q.difficulty === 'Easy'
-                              ? 'bg-emerald-500/10 text-emerald-400'
+                              ? isDark ? 'bg-emerald-500/10 text-emerald-400' : 'bg-emerald-100 text-emerald-800'
                               : q.difficulty === 'Medium'
-                              ? 'bg-amber-500/10 text-amber-400'
-                              : 'bg-rose-500/10 text-rose-400'
+                              ? isDark ? 'bg-amber-500/10 text-amber-400' : 'bg-amber-100 text-amber-900'
+                              : isDark ? 'bg-rose-500/10 text-rose-400' : 'bg-rose-100 text-rose-800'
                           }`}
                         >
-                          {q.difficulty}
+                          {translateDifficulty(q.difficulty, isHindi)}
                         </span>
                       </div>
 
-                      <h4 className={`text-xs sm:text-sm font-bold truncate ${isDark ? 'text-white' : 'text-black'}`}>
+                      <h4 className={`text-xs sm:text-sm font-bold truncate ${isDark ? 'text-white' : 'text-[#17231C]'}`}>
                         {isHindi ? q.titleHindi : q.title}
                       </h4>
-                      <p className={`text-[11px] truncate mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-800 font-medium'}`}>
+                      <p className={`text-[11px] truncate mt-0.5 ${isDark ? 'text-slate-400' : 'text-[#3A4D41] font-medium'}`}>
                         {isHindi ? q.objectiveHindi : q.objective}
                       </p>
                     </div>
 
                     <ChevronRight
                       className={`w-4 h-4 shrink-0 mt-2 transition-transform ${
-                        isSelected ? 'text-blue-500 translate-x-0.5' : 'text-slate-400'
+                        isSelected
+                          ? isDark ? 'text-blue-500 translate-x-0.5' : 'text-[#AD5228] translate-x-0.5'
+                          : isDark ? 'text-slate-400' : 'text-[#53665A]'
                       }`}
                     />
                   </button>
@@ -312,25 +327,37 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
             className={`rounded-3xl p-6 sm:p-9 border shadow-xl space-y-6 ${
               isDark
                 ? 'bg-slate-900/90 border-slate-800'
-                : 'bg-white border-slate-200 shadow-md'
+                : 'bg-[#FAFBF7] border-[#CDD6C3] shadow-md'
             }`}
           >
             {/* Header / Question Title */}
-            <div className="space-y-3 pb-6 border-b border-slate-200 dark:border-slate-800">
+            <div className={`space-y-3 pb-6 border-b ${isDark ? 'border-slate-800' : 'border-[#CDD6C3]'}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="px-3 py-1 rounded-xl text-xs font-black bg-blue-600 text-white shadow-xs">
-                    LAB #{activeQuestion.number}
+                  <span className={`px-3 py-1 rounded-xl text-xs font-black shadow-xs border ${
+                    isDark
+                      ? 'bg-blue-600 text-white border-blue-500'
+                      : 'bg-[#3E5D4C] text-[#FAFBF7] border-[#2C4437]'
+                  }`}>
+                    {isHindi ? `लैब #${activeQuestion.number}` : `LAB #${activeQuestion.number}`}
                   </span>
-                  <span className="px-2.5 py-1 rounded-xl text-xs font-bold bg-blue-500/10 text-blue-400 border border-blue-500/20">
-                    {activeQuestion.category}
+                  <span className={`px-2.5 py-1 rounded-xl text-xs font-bold border ${
+                    isDark
+                      ? 'bg-blue-500/10 text-blue-400 border-blue-500/20'
+                      : 'bg-[#E2EAE0] text-[#1B2C22] border-[#B4C4AE]'
+                  }`}>
+                    {translateCategory(activeQuestion.category, isHindi)}
                   </span>
                 </div>
 
                 <div className="flex items-center gap-2">
                   <button
                     onClick={() => onOpenInCompiler(activeQuestion.cCode)}
-                    className="px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-md flex items-center gap-1.5 transition-all hover:scale-102"
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border shadow-sm flex items-center gap-1.5 transition-all hover:scale-102 ${
+                      isDark
+                        ? 'bg-blue-600 hover:bg-blue-500 text-white border-blue-500'
+                        : 'bg-[#AD5228] hover:bg-[#94431E] text-[#FAFBF7] border-[#8C3F1C]'
+                    }`}
                   >
                     <Play className="w-3.5 h-3.5 fill-current" />
                     <span>{isHindi ? 'कंपाइलर में चलाएं' : 'Run in Compiler'}</span>
@@ -340,7 +367,7 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
 
               <h2
                 className={`text-xl sm:text-2xl lg:text-3xl font-extrabold tracking-tight ${
-                  isDark ? 'text-white' : 'text-slate-900'
+                  isDark ? 'text-white' : 'text-[#17231C]'
                 }`}
               >
                 {isHindi ? activeQuestion.titleHindi : activeQuestion.title}
@@ -350,10 +377,10 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
                 className={`p-4 rounded-2xl border text-xs sm:text-sm leading-relaxed ${
                   isDark
                     ? 'bg-blue-950/20 border-blue-900/40 text-blue-100'
-                    : 'bg-blue-50/80 border-blue-200 text-black font-medium'
+                    : 'bg-[#F7E8D8] border-[#DFB999] text-[#17231C] font-medium'
                 }`}
               >
-                <div className="font-bold text-[11px] uppercase tracking-wider text-blue-500 mb-1">
+                <div className={`font-bold text-[11px] uppercase tracking-wider mb-1 ${isDark ? 'text-blue-500' : 'text-[#6D3115]'}`}>
                   {isHindi ? 'समस्या एवं उद्देश्य (Problem Statement):' : 'Objective & Problem Statement:'}
                 </div>
                 {isHindi ? activeQuestion.objectiveHindi : activeQuestion.objective}
@@ -362,11 +389,11 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
 
             {/* Section 1: Detailed Structured Theory (Just like the theory notes!) */}
             <div className="space-y-3">
-              <div className="flex items-center gap-2 text-blue-500">
+              <div className={`flex items-center gap-2 ${isDark ? 'text-blue-500' : 'text-[#AD5228]'}`}>
                 <BookOpen className="w-5 h-5 shrink-0" />
                 <h3
                   className={`text-lg font-extrabold ${
-                    isDark ? 'text-white' : 'text-slate-900'
+                    isDark ? 'text-white' : 'text-[#17231C]'
                   }`}
                 >
                   {isHindi
@@ -379,7 +406,7 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
                 className={`text-xs sm:text-sm sm:leading-relaxed whitespace-pre-line rounded-2xl p-5 border font-sans ${
                   isDark
                     ? 'bg-slate-950/50 border-slate-800/80 text-slate-200'
-                    : 'bg-slate-50 border-slate-200 text-black font-medium'
+                    : 'bg-[#E6EBE0] border-[#C4CFBA] text-[#17231C] font-medium'
                 }`}
               >
                 {isHindi
@@ -390,11 +417,11 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
 
             {/* Section 2: Algorithm Steps */}
             <div className="space-y-3">
-              <div className="flex items-center gap-2 text-emerald-500">
+              <div className={`flex items-center gap-2 ${isDark ? 'text-emerald-500' : 'text-[#3E5D4C]'}`}>
                 <Award className="w-5 h-5 shrink-0" />
                 <h3
                   className={`text-lg font-extrabold ${
-                    isDark ? 'text-white' : 'text-slate-900'
+                    isDark ? 'text-white' : 'text-[#17231C]'
                   }`}
                 >
                   {isHindi
@@ -407,13 +434,15 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
                 className={`rounded-2xl p-5 border space-y-2 text-xs sm:text-sm ${
                   isDark
                     ? 'bg-slate-950/50 border-slate-800/80 text-slate-200'
-                    : 'bg-slate-50 border-slate-200 text-black font-medium'
+                    : 'bg-[#E6EBE0] border-[#C4CFBA] text-[#17231C] font-medium'
                 }`}
               >
                 {(isHindi ? activeQuestion.algorithmHi : activeQuestion.algorithmEn).map(
                   (step, idx) => (
                     <div key={idx} className="flex items-start gap-2.5">
-                      <span className="w-5 h-5 rounded-md bg-emerald-500/10 text-emerald-400 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">
+                      <span className={`w-5 h-5 rounded-md font-bold text-xs flex items-center justify-center shrink-0 mt-0.5 ${
+                        isDark ? 'bg-emerald-500/10 text-emerald-400' : 'bg-[#F7E8D8] text-[#6D3115] border border-[#DFB999]'
+                      }`}>
                         {idx + 1}
                       </span>
                       <span>{step}</span>
@@ -425,12 +454,12 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
 
             {/* Section 3: C Program Source Code (Syntax Block) */}
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-cyan-400">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div className={`flex items-center gap-2 ${isDark ? 'text-cyan-400' : 'text-[#3E5D4C]'}`}>
                   <Code2 className="w-5 h-5 shrink-0" />
                   <h3
                     className={`text-lg font-extrabold ${
-                      isDark ? 'text-white' : 'text-slate-900'
+                      isDark ? 'text-white' : 'text-[#17231C]'
                     }`}
                   >
                     {isHindi
@@ -447,7 +476,7 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
                         ? 'bg-emerald-500 text-white border-emerald-400'
                         : isDark
                         ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
-                        : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300'
+                        : 'bg-[#E2EAE0] hover:bg-[#D4E0D1] text-[#1B2C22] border-[#B4C4AE]'
                     }`}
                   >
                     {copied ? (
@@ -465,7 +494,11 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
 
                   <button
                     onClick={() => onOpenInCompiler(activeQuestion.cCode)}
-                    className="px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-sm flex items-center gap-1.5"
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border shadow-sm flex items-center gap-1.5 ${
+                      isDark
+                        ? 'bg-blue-600 hover:bg-blue-500 text-white border-blue-500'
+                        : 'bg-[#AD5228] hover:bg-[#94431E] text-[#FAFBF7] border-[#8C3F1C]'
+                    }`}
                   >
                     <Terminal className="w-3.5 h-3.5" />
                     <span>{isHindi ? 'कंपाइलर' : 'Compiler'}</span>
@@ -499,11 +532,11 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
 
             {/* Section 4: Sample Input & Expected Output */}
             <div className="space-y-3">
-              <div className="flex items-center gap-2 text-amber-500">
+              <div className={`flex items-center gap-2 ${isDark ? 'text-amber-500' : 'text-[#AD5228]'}`}>
                 <Lightbulb className="w-5 h-5 shrink-0" />
                 <h3
                   className={`text-lg font-extrabold ${
-                    isDark ? 'text-white' : 'text-slate-900'
+                    isDark ? 'text-white' : 'text-[#17231C]'
                   }`}
                 >
                   {isHindi
@@ -518,13 +551,13 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
                   className={`p-4 rounded-2xl border space-y-1.5 ${
                     isDark
                       ? 'bg-slate-950/60 border-slate-800'
-                      : 'bg-slate-50 border-slate-200'
+                      : 'bg-[#E6EBE0] border-[#C4CFBA]'
                   }`}
                 >
-                  <span className={`text-[10px] font-bold uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-slate-800'}`}>
+                  <span className={`text-[10px] font-bold uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-[#3A4D41]'}`}>
                     {isHindi ? 'इनपुट डेटा (Input):' : 'Input Data:'}
                   </span>
-                  <div className={`text-xs font-mono font-bold whitespace-pre-wrap ${isDark ? 'text-slate-200' : 'text-black'}`}>
+                  <div className={`text-xs font-mono font-bold whitespace-pre-wrap ${isDark ? 'text-slate-200' : 'text-[#17231C]'}`}>
                     {activeQuestion.sampleInput}
                   </div>
                 </div>
@@ -533,7 +566,7 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
                 <div className={`p-4 rounded-2xl border space-y-1.5 max-w-full overflow-hidden ${
                   isDark
                     ? 'border-emerald-900/40 bg-emerald-950/20'
-                    : 'border-emerald-300 bg-emerald-50/70'
+                    : 'border-emerald-300 bg-emerald-50/80'
                 }`}>
                   <span className={`text-[10px] font-bold uppercase tracking-wider ${isDark ? 'text-emerald-400' : 'text-emerald-800'}`}>
                     {isHindi ? 'कंसोल आउटपुट (Output):' : 'Console Output:'}
@@ -547,13 +580,13 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
 
             {/* Section 5: Viva Voce Exam Q&A */}
             {activeQuestion.vivaQuestions && activeQuestion.vivaQuestions.length > 0 && (
-              <div className="space-y-3 pt-4 border-t border-slate-200 dark:border-slate-800">
+              <div className={`space-y-3 pt-4 border-t ${isDark ? 'border-slate-800' : 'border-[#CDD6C3]'}`}>
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-indigo-400">
+                  <div className={`flex items-center gap-2 ${isDark ? 'text-indigo-400' : 'text-[#3E5D4C]'}`}>
                     <HelpCircle className="w-5 h-5 shrink-0" />
                     <h3
                       className={`text-lg font-extrabold ${
-                        isDark ? 'text-white' : 'text-slate-900'
+                        isDark ? 'text-white' : 'text-[#17231C]'
                       }`}
                     >
                       {isHindi
@@ -561,8 +594,12 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
                         : '5. Viva Voce Examination Questions & Answers'}
                     </h3>
                   </div>
-                  <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-                    {activeQuestion.vivaQuestions.length} Questions
+                  <span className={`text-[11px] font-bold px-2.5 py-1 rounded-full border ${
+                    isDark
+                      ? 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20'
+                      : 'bg-[#F7E8D8] text-[#6D3115] border-[#DFB999]'
+                  }`}>
+                    {isHindi ? `${activeQuestion.vivaQuestions.length} प्रश्न` : `${activeQuestion.vivaQuestions.length} Questions`}
                   </span>
                 </div>
 
@@ -575,7 +612,7 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
                         className={`rounded-2xl border transition-all ${
                           isDark
                             ? 'bg-slate-950/50 border-slate-800'
-                            : 'bg-slate-50 border-slate-200'
+                            : 'bg-[#E6EBE0] border-[#C4CFBA]'
                         }`}
                       >
                         <button
@@ -583,29 +620,31 @@ export const LabProgramsViewer: React.FC<LabProgramsViewerProps> = ({
                           className="w-full p-4 text-left flex items-center justify-between gap-3 text-xs sm:text-sm font-bold"
                         >
                           <div className="flex items-start gap-2.5">
-                            <span className="w-5 h-5 rounded-full bg-indigo-500/20 text-indigo-400 text-[11px] flex items-center justify-center shrink-0 mt-0.5">
+                            <span className={`w-5 h-5 rounded-full text-[11px] flex items-center justify-center shrink-0 mt-0.5 ${
+                              isDark ? 'bg-indigo-500/20 text-indigo-400' : 'bg-[#3E5D4C] text-[#FAFBF7]'
+                            }`}>
                               Q{idx + 1}
                             </span>
-                            <span className={isDark ? 'text-white' : 'text-black font-bold'}>
+                            <span className={isDark ? 'text-white' : 'text-[#17231C] font-bold'}>
                               {isHindi ? v.qHi : v.qEn}
                             </span>
                           </div>
                           <ChevronDown
-                            className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
-                              isExpanded ? 'rotate-180' : ''
-                            }`}
+                            className={`w-4 h-4 shrink-0 transition-transform ${
+                              isDark ? 'text-slate-400' : 'text-[#3A4D41]'
+                            } ${isExpanded ? 'rotate-180' : ''}`}
                           />
                         </button>
 
                         {isExpanded && (
                           <div
-                            className={`px-4 pb-4 pt-1 text-xs sm:text-sm leading-relaxed border-t ${
+                            className={`px-4 pb-4 pt-2 text-xs sm:text-sm leading-relaxed border-t ${
                               isDark
                                 ? 'border-slate-800/80 text-slate-200'
-                                : 'border-slate-200 text-black font-medium'
+                                : 'border-[#C4CFBA] text-[#17231C] font-medium'
                             }`}
                           >
-                            <div className="font-bold text-[10px] uppercase tracking-wider text-emerald-500 mb-1">
+                            <div className={`font-bold text-[10px] uppercase tracking-wider mb-1 ${isDark ? 'text-emerald-500' : 'text-[#AD5228]'}`}>
                               {isHindi ? 'सटीक उत्तर (Answer):' : 'Model Answer:'}
                             </div>
                             {isHindi ? v.aHi : v.aEn}

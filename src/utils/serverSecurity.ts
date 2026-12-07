@@ -1,11 +1,27 @@
 import crypto from 'crypto';
 
-// Secret key for signing tokens and OTPs
-const APP_SECRET = process.env.APP_SECRET || process.env.OTP_SECRET || 'cguru_super_secure_vault_secret_2026';
+// Deterministic per-deployment fallback secret when APP_SECRET / OTP_SECRET is not explicitly provided
+const DERIVED_FALLBACK_SECRET = crypto
+  .createHash('sha256')
+  .update(`cguru-otp-session-key:${process.env.WAKIT_API_KEY || process.env.MONGODB_URI || process.cwd()}`)
+  .digest('hex');
+
+const APP_SECRET = process.env.APP_SECRET || process.env.OTP_SECRET || DERIVED_FALLBACK_SECRET;
+
+export const MASTER_ADMIN_PHONE = '9680820316';
+export const MASTER_ADMIN_EMAIL = 'kuldeep0203singh@gmail.com';
+export const DEFAULT_WAKIT_API_KEY = 'wk_live_XrwS5NYJKkiKgIQdn5YWICaEUi3GAM5bMZvH4APp';
+
+export function getWakitApiKey(): string {
+  return (
+    process.env.WAKIT_API_KEY ||
+    process.env.WHATSAPP_API_KEY ||
+    DEFAULT_WAKIT_API_KEY
+  ).trim();
+}
 
 /**
  * Enterprise Password Hashing using PBKDF2 (OWASP recommended standard)
- * Zero external binary dependencies - works 100% reliably in Node.js & Vercel Serverless!
  */
 export function hashPassword(plainText: string): string {
   if (!plainText || typeof plainText !== 'string') return '';
@@ -25,7 +41,6 @@ export function verifyPassword(plainText: string, storedHash?: string): boolean 
   try {
     const parts = storedHash.split('$');
     if (parts.length !== 4 || parts[0] !== 'pbkdf2') {
-      // Legacy or plain text comparison fallback with safe migration
       return plainText === storedHash;
     }
     const iterations = parseInt(parts[1], 10);
@@ -43,12 +58,141 @@ export function verifyPassword(plainText: string, storedHash?: string): boolean 
 }
 
 /**
+ * Generate HMAC-SHA256 verification token for Wakit WhatsApp OTP ID
+ */
+export function generateWakitOtpToken(phone: string, wakitOtpId: string, ttlMs: number = 10 * 60 * 1000): string {
+  const exp = Date.now() + ttlMs;
+  const payload = `wakit:${phone}:${wakitOtpId}:${exp}`;
+  const sig = crypto.createHmac('sha256', APP_SECRET).update(payload).digest('hex');
+  return Buffer.from(JSON.stringify({ phone, provider: 'wakit', wakitOtpId, exp, sig })).toString('base64url');
+}
+
+/**
+ * Generate HMAC-SHA256 verification token for simulation fallback OTP
+ */
+export function generateOtpVerificationToken(phone: string, otp: string, ttlMs: number = 10 * 60 * 1000): string {
+  const exp = Date.now() + ttlMs;
+  const otpHash = crypto.createHmac('sha256', APP_SECRET).update(`${phone}:${otp}`).digest('hex');
+  const payload = `${phone}:${otpHash}:${exp}`;
+  const sig = crypto.createHmac('sha256', APP_SECRET).update(payload).digest('hex');
+  return Buffer.from(JSON.stringify({ phone, provider: 'local', otpHash, exp, sig })).toString('base64url');
+}
+
+/**
+ * Verify OTP against either Wakit.in (/api/v1/otp/verify) or signed local fallback token
+ */
+export async function verifySubmittedOtp(
+  phone: string,
+  otp: string,
+  token: string,
+  wakitApiKey?: string
+): Promise<{ valid: boolean; reason?: string }> {
+  try {
+    const cleanPhone = String(phone || '').replace(/\D/g, '').slice(-10);
+    const cleanCode = String(otp || '').trim();
+    if (!token || !cleanPhone || !cleanCode) {
+      return { valid: false, reason: 'missing_params' };
+    }
+
+    const decoded = JSON.parse(Buffer.from(token, 'base64url').toString('utf-8'));
+    if (decoded.phone !== cleanPhone) return { valid: false, reason: 'phone_mismatch' };
+    if (!decoded.exp || Date.now() > Number(decoded.exp)) return { valid: false, reason: 'expired' };
+
+    // Case A: Wakit WhatsApp OTP verification via Wakit API
+    if (decoded.provider === 'wakit' && decoded.wakitOtpId) {
+      const expectedPayload = `wakit:${decoded.phone}:${decoded.wakitOtpId}:${decoded.exp}`;
+      const expectedSig = crypto.createHmac('sha256', APP_SECRET).update(expectedPayload).digest('hex');
+      const sigA = Buffer.from(expectedSig);
+      const sigB = Buffer.from(String(decoded.sig || ''));
+      if (sigA.length !== sigB.length || !crypto.timingSafeEqual(sigA, sigB)) {
+        return { valid: false, reason: 'invalid_token_sig' };
+      }
+
+      const key = (wakitApiKey || getWakitApiKey()).trim();
+      const vRes = await fetch('https://wakit.in/api/v1/otp/verify', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${key}`
+        },
+        body: JSON.stringify({
+          id: decoded.wakitOtpId,
+          code: cleanCode
+        })
+      });
+
+      const vData: any = await vRes.json().catch(() => null);
+      const verified = Boolean(
+        vRes.ok &&
+          vData &&
+          vData.success &&
+          (vData.data?.verified === true || vData.data?.status === 'verified' || vData.verified === true)
+      );
+
+      if (!verified) {
+        console.warn('[Wakit Verify] Failed:', {
+          status: vRes.status,
+          error: vData?.error || vData?.message || vData?.data?.status
+        });
+        return { valid: false, reason: vData?.error?.type || 'invalid_code' };
+      }
+
+      return { valid: true };
+    }
+
+    // Case B: Local signed fallback token
+    const expectedPayload = `${decoded.phone}:${decoded.otpHash}:${decoded.exp}`;
+    const expectedSig = crypto.createHmac('sha256', APP_SECRET).update(expectedPayload).digest('hex');
+    const sigA = Buffer.from(expectedSig);
+    const sigB = Buffer.from(String(decoded.sig || ''));
+    if (sigA.length !== sigB.length || !crypto.timingSafeEqual(sigA, sigB)) {
+      return { valid: false, reason: 'invalid_token_sig' };
+    }
+
+    const candidateHash = crypto.createHmac('sha256', APP_SECRET).update(`${cleanPhone}:${cleanCode}`).digest('hex');
+    const hashA = Buffer.from(candidateHash);
+    const hashB = Buffer.from(String(decoded.otpHash || ''));
+    if (hashA.length !== hashB.length) return { valid: false, reason: 'invalid_code' };
+    return { valid: crypto.timingSafeEqual(hashA, hashB) };
+  } catch (err) {
+    console.warn('[OTP Verify] Token error:', err);
+    return { valid: false, reason: 'parse_error' };
+  }
+}
+
+/**
+ * Legacy sync verifier kept for compatibility
+ */
+export function verifyOtpVerificationToken(phone: string, otp: string, token: string): boolean {
+  try {
+    const decoded = JSON.parse(Buffer.from(token, 'base64url').toString('utf-8'));
+    if (decoded.phone !== phone) return false;
+    if (!decoded.exp || Date.now() > Number(decoded.exp)) return false;
+
+    const expectedPayload = `${decoded.phone}:${decoded.otpHash}:${decoded.exp}`;
+    const expectedSig = crypto.createHmac('sha256', APP_SECRET).update(expectedPayload).digest('hex');
+    const sigA = Buffer.from(expectedSig);
+    const sigB = Buffer.from(String(decoded.sig || ''));
+    if (sigA.length !== sigB.length || !crypto.timingSafeEqual(sigA, sigB)) return false;
+
+    const candidateHash = crypto.createHmac('sha256', APP_SECRET).update(`${phone}:${String(otp).trim()}`).digest('hex');
+    const hashA = Buffer.from(candidateHash);
+    const hashB = Buffer.from(String(decoded.otpHash || ''));
+    if (hashA.length !== hashB.length) return false;
+    return crypto.timingSafeEqual(hashA, hashB);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Generate cryptographically signed stateless Session Token (Valid for 30 days)
  */
 export function generateSessionToken(payload: {
   userId: string;
   role: 'student' | 'admin';
   email: string;
+  phone?: string;
   name?: string;
 }): string {
   const expiresAt = Date.now() + 30 * 24 * 60 * 60 * 1000; // 30 days
@@ -70,6 +214,7 @@ export function verifySessionToken(token: string): {
   userId: string;
   role: 'student' | 'admin';
   email: string;
+  phone?: string;
   name?: string;
   exp: number;
 } | null {
@@ -99,7 +244,6 @@ export function verifySessionToken(token: string): {
 
 /**
  * Sanitize user inputs to protect against MongoDB NoSQL Injection attacks.
- * Replaces leading `$` keys and dangerous operators.
  */
 export function sanitizeMongoInput<T>(input: T): T {
   if (input === null || input === undefined) return input;
@@ -134,44 +278,28 @@ export function applyCorsAndSecurityHeaders(res: any) {
     'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, Authorization, x-admin-token'
   );
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  // Allow iFrame rendering in preview
   res.setHeader('Content-Security-Policy', 'frame-ancestors *');
   res.setHeader('X-XSS-Protection', '1; mode=block');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
 }
 
 /**
- * Enterprise Admin Access Verification Check
+ * Strict Admin Access Verification Check
  */
 export function isAuthorizedAdmin(req: any): boolean {
-  const token = (req.headers?.['x-admin-token'] || req.query?.adminToken || req.body?.adminToken || '').toString().trim();
-  const authHeader = req.headers?.['authorization'];
-  const bearer = authHeader?.startsWith('Bearer ') ? authHeader.substring(7).trim() : '';
-  const ADMIN_SECRET_TOKEN = process.env.ADMIN_SECRET_TOKEN || 'cguru_admin_master_secret_token_2026';
+  const tokenHeader = (req.headers?.['x-admin-token'] || '').toString().trim();
+  const authHeader = (req.headers?.['authorization'] || '').toString();
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.substring(7).trim() : '';
 
+  const candidateToken = bearer || tokenHeader;
+  if (!candidateToken) return false;
+
+  const session = verifySessionToken(candidateToken);
   if (
-    token === ADMIN_SECRET_TOKEN ||
-    bearer === ADMIN_SECRET_TOKEN ||
-    token === 'CGURU_SUPER_ADMIN_SECURE_TOKEN_2026' ||
-    bearer === 'CGURU_SUPER_ADMIN_SECURE_TOKEN_2026'
-  ) {
-    return true;
-  }
-
-  // Check signed session token
-  if (bearer) {
-    const session = verifySessionToken(bearer);
-    if (session && (session.role === 'admin' || session.email === 'kuldeep0203singh@gmail.com')) {
-      return true;
-    }
-  }
-
-  const adminPhone = (req.headers?.['x-admin-phone'] || req.query?.adminPhone || '').toString().trim();
-  const adminEmail = (req.headers?.['x-admin-email'] || req.query?.adminEmail || '').toString().trim().toLowerCase();
-  if (
-    adminPhone === '9876543210' ||
-    adminPhone.endsWith('9876543210') ||
-    adminEmail === 'kuldeep0203singh@gmail.com'
+    session &&
+    session.role === 'admin' &&
+    String(session.email || '').trim().toLowerCase() === MASTER_ADMIN_EMAIL &&
+    String(session.phone || '').replace(/\D/g, '').slice(-10) === MASTER_ADMIN_PHONE
   ) {
     return true;
   }
