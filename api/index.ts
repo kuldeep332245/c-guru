@@ -631,7 +631,7 @@ app.post(['/api/admin/users/subscription', '/admin/users/subscription'], async (
 
 // 9.5 Admin GitHub Push & ZIP Export Helpers
 function collectCleanProjectFiles(rootDir: string, baseDir: string = ''): { relPath: string; absPath: string }[] {
-  const excludeDirs = new Set(['node_modules', '.git', 'dist', '__pycache__', '.temp', '.aistudio', 'data', '.vercel']);
+  const excludeDirs = new Set(['node_modules', '.git', 'dist', '__pycache__', '.temp', '.aistudio', '.vercel']);
   const excludeFileNames = new Set(['.env', '.env.local', '.env.production', '.env.development']);
   let results: { relPath: string; absPath: string }[] = [];
   let list: fs.Dirent[] = [];
@@ -650,7 +650,7 @@ function collectCleanProjectFiles(rootDir: string, baseDir: string = ''): { relP
     }
     if (dirent.isDirectory()) {
       const nextBaseDir = baseDir ? `${baseDir}/${dirent.name}`.replace(/\\/g, '/') : dirent.name;
-      if (!excludeDirs.has(dirent.name) && nextBaseDir !== 'public/assets/aistudio') {
+      if (!excludeDirs.has(dirent.name) && nextBaseDir !== 'data' && nextBaseDir !== 'public/assets/aistudio') {
         results = results.concat(collectCleanProjectFiles(path.join(rootDir, dirent.name), nextBaseDir));
       }
     } else {
@@ -1109,9 +1109,22 @@ app.post(['/api/payment/verify-manual', '/payment/verify-manual'], async (req, r
 });
 
 // 13. AI Tutor (Gemini 2.5 Flash)
-const ai = new GoogleGenAI({});
+let cachedGeminiClient: GoogleGenAI | null = null;
+function getGeminiClient(): GoogleGenAI | null {
+  const key = String(process.env.GEMINI_API_KEY || '').trim();
+  if (!key) return null;
+  if (!cachedGeminiClient) {
+    cachedGeminiClient = new GoogleGenAI({ apiKey: key });
+  }
+  return cachedGeminiClient;
+}
+
 app.post(['/api/ai/explain', '/ai/explain'], async (req, res) => {
   try {
+    const ai = getGeminiClient();
+    if (!ai) {
+      return res.status(503).json({ success: false, error: 'AI service not configured on server.' });
+    }
     const { topic, code, question, lang = 'hi' } = req.body || {};
     const isHi = lang !== 'en';
     const prompt = topic
@@ -1134,7 +1147,11 @@ app.post(['/api/ai/explain', '/ai/explain'], async (req, res) => {
 
 app.post(['/api/ai/debug', '/ai/debug'], async (req, res) => {
   try {
-    const { code, compilerOutput, lang = 'hi' } = req.body || {};
+    const ai = getGeminiClient();
+    if (!ai) {
+      return res.status(503).json({ success: false, error: 'AI service not configured on server.' });
+    }
+    const { code, compilerOutput } = req.body || {};
     const prompt = `Code:\n\`\`\`c\n${code}\n\`\`\`\nError: ${compilerOutput || 'None'}`;
     const response = await ai.models.generateContent({
       model: 'gemini-2.5-flash',

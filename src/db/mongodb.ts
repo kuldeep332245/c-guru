@@ -33,7 +33,7 @@ export interface MongoUserDocument {
   };
 }
 
-export const DEFAULT_MONGODB_URI = 'mongodb+srv://Kuldeep22334:Kuldeep%400203%23@cluster0.5t2mdgh.mongodb.net/?retryWrites=true&w=majority';
+export const DEFAULT_MONGODB_URI = '';
 export const DEFAULT_DB_NAME = 'cguru_database';
 
 const CONFIG_FILE = path.resolve(process.cwd(), 'data', 'mongodb-config.json');
@@ -114,8 +114,10 @@ export function maskMongoUri(uri: string): string {
 
 let cachedClient: MongoClient | null = null;
 let cachedDb: Db | null = null;
+let lastFailedAttemptAt = 0;
+let lastFailedError: string | undefined;
 
-export async function connectToDatabase(): Promise<{
+export async function connectToDatabase(forceRetry: boolean = false): Promise<{
   client: MongoClient | null;
   db: Db | null;
   isConnected: boolean;
@@ -131,8 +133,7 @@ export async function connectToDatabase(): Promise<{
       client: null,
       db: null,
       isConnected: false,
-      provider: 'local_fallback',
-      error: 'No MongoDB URI configured'
+      provider: 'local_fallback'
     };
   }
 
@@ -146,6 +147,16 @@ export async function connectToDatabase(): Promise<{
       cachedClient = null;
       cachedDb = null;
     }
+  }
+
+  if (!forceRetry && lastFailedAttemptAt && Date.now() - lastFailedAttemptAt < 60_000) {
+    return {
+      client: null,
+      db: null,
+      isConnected: false,
+      provider: 'local_fallback',
+      error: lastFailedError
+    };
   }
 
   try {
@@ -163,9 +174,12 @@ export async function connectToDatabase(): Promise<{
 
     cachedClient = client;
     cachedDb = db;
+    lastFailedAttemptAt = 0;
+    lastFailedError = undefined;
     return { client, db, isConnected: true, provider: 'mongodb', pingMs };
   } catch (err: any) {
-    console.warn('[MONGODB] Connection error:', err.message);
+    lastFailedAttemptAt = Date.now();
+    lastFailedError = err.message;
     return {
       client: null,
       db: null,
@@ -188,7 +202,7 @@ export async function resetAndReconnect(newUri?: string, newDbName?: string): Pr
       saveCustomUri(newUri, newDbName || DEFAULT_DB_NAME);
     }
 
-    const { isConnected, pingMs, error } = await connectToDatabase();
+    const { isConnected, pingMs, error } = await connectToDatabase(true);
     const activeDb = getEffectiveDbName();
     if (isConnected) {
       return {
