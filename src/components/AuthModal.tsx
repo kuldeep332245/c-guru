@@ -63,13 +63,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     const lower = err.toLowerCase();
 
     if (!isHi) {
+      if (lower.includes('failed to send') || lower.includes('error sending') || lower.includes('unable to reach') || lower.includes('http 500') || lower.includes('server')) {
+        return err;
+      }
       if (
-        lower.includes('अमान्य') ||
-        lower.includes('गलत') ||
-        lower.includes('invalid') ||
-        lower.includes('wrong') ||
-        lower.includes('ओटीपी') ||
-        lower.includes('otp')
+        lower.includes('अमान्य ओटीपी') ||
+        lower.includes('गलत ओटीपी') ||
+        lower.includes('गलत या अमान्य') ||
+        lower.includes('invalid otp') ||
+        lower.includes('invalid or incorrect otp') ||
+        lower.includes('wrong otp') ||
+        lower.includes('incorrect otp')
       ) {
         if (lower.includes('प्रयास') || lower.includes('attempt')) {
           return 'Too many invalid attempts. Please request a new OTP.';
@@ -78,6 +82,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           return 'OTP has expired. Please request a new OTP.';
         }
         return 'Invalid or incorrect OTP entered. Please enter the valid OTP sent to your phone.';
+      }
+      if (lower.includes('प्रयास') || lower.includes('attempt')) {
+        return 'Too many invalid attempts. Please request a new OTP.';
+      }
+      if (lower.includes('समाप्त') || lower.includes('expired')) {
+        return 'OTP has expired. Please request a new OTP.';
       }
       if (lower.includes('रजिस्टर नहीं') || lower.includes('not register')) {
         return 'This mobile number is not registered! Please create an account first.';

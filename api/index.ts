@@ -2,7 +2,6 @@
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
-import JSZip from 'jszip';
 import {
   registerOrUpdateMongoUser,
   findUserByPhoneOrEmail,
@@ -22,9 +21,9 @@ import {
   getCertificateFromDb,
   savePaymentInDb,
   resetUserPassword
-} from '../src/db/userService';
-import { resetAndReconnect } from '../src/db/mongodb';
-import { validateRealEmail } from '../src/utils/emailValidator';
+} from '../src/db/userService.js';
+import { resetAndReconnect } from '../src/db/mongodb.js';
+import { validateRealEmail } from '../src/utils/emailValidator.js';
 import {
   generateSessionToken,
   verifySessionToken,
@@ -36,8 +35,7 @@ import {
   getWakitApiKey,
   MASTER_ADMIN_PHONE,
   MASTER_ADMIN_EMAIL
-} from '../src/utils/serverSecurity';
-import { GoogleGenAI } from '@google/genai';
+} from '../src/utils/serverSecurity.js';
 
 const app = express();
 
@@ -49,7 +47,7 @@ app.use((req, _res, next) => {
     (req.headers['x-forwarded-uri'] as string) ||
     (typeof req.query?.path === 'string' ? req.query.path : '');
 
-  if (matchedPath && (req.url === '/' || req.url === '/api' || req.url === '')) {
+  if (matchedPath && (req.url === '/' || req.url === '/api' || req.url.startsWith('/api?') || req.url === '')) {
     req.url = matchedPath.startsWith('/') ? matchedPath : `/${matchedPath}`;
   }
   next();
@@ -75,6 +73,11 @@ app.use((_req, res, next) => {
     return res.status(200).end();
   }
   next();
+});
+
+// 0. Health Check
+app.get(['/api/health', '/health'], (_req, res) => {
+  return res.json({ success: true, status: 'ok', runtime: process.env.VERCEL ? 'vercel' : 'node' });
 });
 
 // 1. Auth: Send OTP
@@ -982,6 +985,7 @@ app.get(['/api/export/download-zip', '/export/download-zip'], async (req, res) =
     return res.status(403).json({ success: false, error: 'अनधिकृत अनुरोध: केवल एडमिन।' });
   }
   try {
+    const { default: JSZip } = await import('jszip');
     const zip = new JSZip();
     const projectRoot = process.cwd();
     const files = collectCleanProjectFiles(projectRoot);
@@ -1109,11 +1113,12 @@ app.post(['/api/payment/verify-manual', '/payment/verify-manual'], async (req, r
 });
 
 // 13. AI Tutor (Gemini 2.5 Flash)
-let cachedGeminiClient: GoogleGenAI | null = null;
-function getGeminiClient(): GoogleGenAI | null {
+let cachedGeminiClient: any = null;
+async function getGeminiClient(): Promise<any | null> {
   const key = String(process.env.GEMINI_API_KEY || '').trim();
   if (!key) return null;
   if (!cachedGeminiClient) {
+    const { GoogleGenAI } = await import('@google/genai');
     cachedGeminiClient = new GoogleGenAI({ apiKey: key });
   }
   return cachedGeminiClient;
@@ -1121,7 +1126,7 @@ function getGeminiClient(): GoogleGenAI | null {
 
 app.post(['/api/ai/explain', '/ai/explain'], async (req, res) => {
   try {
-    const ai = getGeminiClient();
+    const ai = await getGeminiClient();
     if (!ai) {
       return res.status(503).json({ success: false, error: 'AI service not configured on server.' });
     }
@@ -1147,7 +1152,7 @@ app.post(['/api/ai/explain', '/ai/explain'], async (req, res) => {
 
 app.post(['/api/ai/debug', '/ai/debug'], async (req, res) => {
   try {
-    const ai = getGeminiClient();
+    const ai = await getGeminiClient();
     if (!ai) {
       return res.status(503).json({ success: false, error: 'AI service not configured on server.' });
     }

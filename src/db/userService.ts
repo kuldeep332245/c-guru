@@ -10,9 +10,9 @@ import {
   getEffectiveDbName,
   maskMongoUri,
   resetAndReconnect
-} from './mongodb';
-import { validateRealEmail } from '../utils/emailValidator';
-import { hashPassword, verifyPassword, sanitizeMongoInput } from '../utils/serverSecurity';
+} from './mongodb.js';
+import { validateRealEmail } from '../utils/emailValidator.js';
+import { hashPassword, verifyPassword, sanitizeMongoInput } from '../utils/serverSecurity.js';
 
 const isVercelServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 const LOCAL_DATA_DIR = isVercelServerless
