@@ -103,7 +103,14 @@ export async function registerOrUpdateMongoUser(data: {
   course?: string;
   role?: 'student' | 'admin';
   isSubscribed?: boolean;
-}): Promise<{ success: boolean; user?: MongoUserDocument; error?: string; isNewUser?: boolean }> {
+  strictCreateOnly?: boolean;
+}): Promise<{
+  success: boolean;
+  user?: MongoUserDocument;
+  error?: string;
+  code?: 'ALREADY_REGISTERED' | 'BLOCKED' | 'VALIDATION_ERROR';
+  isNewUser?: boolean;
+}> {
   const cleanPhoneDigits = (data.phone || '').replace(/\D/g, '').slice(-10);
   const cleanEmailStr = (data.email || '').trim().toLowerCase();
   const cleanName = (data.name || '').trim();
@@ -113,6 +120,7 @@ export async function registerOrUpdateMongoUser(data: {
   if (!emailVal.isValid) {
     return {
       success: false,
+      code: 'VALIDATION_ERROR',
       error: emailVal.error || 'कृपया सही ईमेल आईडी दर्ज करें।'
     };
   }
@@ -120,6 +128,7 @@ export async function registerOrUpdateMongoUser(data: {
   if (cleanPhoneDigits.length !== 10) {
     return {
       success: false,
+      code: 'VALIDATION_ERROR',
       error: 'कृपया सही 10-अंकों का मोबाइल नंबर दर्ज करें।'
     };
   }
@@ -132,14 +141,23 @@ export async function registerOrUpdateMongoUser(data: {
 
   const collection = await getUsersCollection();
 
-  // 1. Check if user already exists
+  // 1. Check if user already exists (by phone OR email)
   const existing = await findUserByPhoneOrEmail(cleanPhoneDigits, cleanEmailStr);
 
   if (existing) {
     if (existing.isBlocked) {
       return {
         success: false,
+        code: 'BLOCKED',
         error: 'यह खाता व्यवस्थापक (Admin) द्वारा ब्लॉक कर दिया गया है। एक्सेस प्रतिबंधित है।'
+      };
+    }
+
+    if (data.strictCreateOnly) {
+      return {
+        success: false,
+        code: 'ALREADY_REGISTERED',
+        error: 'यह मोबाइल नंबर या ईमेल पहले से पंजीकृत है! कृपया सीधे लॉगिन (Login) करें।'
       };
     }
 

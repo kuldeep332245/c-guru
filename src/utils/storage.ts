@@ -224,16 +224,6 @@ export function registerUserWithPhoneOtp(
       return { success: false, error: 'Please enter a valid 10-digit mobile number.' };
     }
 
-    const users = getAllUsers();
-    const existing = users.find(u => cleanPhone(u.phone) === cleanP);
-    if (existing) {
-      return {
-        success: false,
-        error: 'This mobile number is already registered! Please switch to Login tab.',
-        user: existing
-      };
-    }
-
     const emailVal = validateRealEmail(extraData.email, 'hi');
     if (!emailVal.isValid) {
       return {
@@ -242,6 +232,18 @@ export function registerUserWithPhoneOtp(
       };
     }
     const cleanEmail = emailVal.cleanedEmail || extraData.email.trim().toLowerCase();
+
+    const users = getAllUsers();
+    const existing = users.find(
+      u => cleanPhone(u.phone) === cleanP || (u.email && u.email.trim().toLowerCase() === cleanEmail)
+    );
+    if (existing) {
+      return {
+        success: false,
+        error: 'यह मोबाइल नंबर या ईमेल पहले से पंजीकृत है! कृपया सीधे लॉगिन (Login) करें।',
+        user: existing
+      };
+    }
     const cleanName = extraData.name.trim() || `Student ${cleanP.slice(-4)}`;
     const cleanCourse = extraData.course || 'Complete C Programming Masterclass';
 
@@ -556,7 +558,7 @@ export async function registerUserToBackendApi(data: {
   phone: string;
   password?: string;
   course?: string;
-}): Promise<{ success: boolean; user?: User; error?: string }> {
+}): Promise<{ success: boolean; user?: User; error?: string; code?: string }> {
   try {
     const res = await fetch(buildApiUrl('/api/auth/register'), {
       method: 'POST',
@@ -565,7 +567,7 @@ export async function registerUserToBackendApi(data: {
     });
     const resData = await res.json();
     if (!res.ok || !resData.success) {
-      return { success: false, error: resData.error || 'रजिस्ट्रेशन विफल रहा।' };
+      return { success: false, error: resData.error || 'रजिस्ट्रेशन विफल रहा।', code: resData.code };
     }
 
     if (resData.sessionToken) {
@@ -612,7 +614,7 @@ export async function registerUserToBackendApi(data: {
 export async function loginUserToBackendApi(
   identifier: string,
   password?: string
-): Promise<{ success: boolean; user?: User; error?: string }> {
+): Promise<{ success: boolean; user?: User; error?: string; code?: string }> {
   try {
     const res = await fetch(buildApiUrl('/api/auth/login'), {
       method: 'POST',
@@ -621,7 +623,7 @@ export async function loginUserToBackendApi(
     });
     const resData = await res.json();
     if (!res.ok || !resData.success) {
-      return { success: false, error: resData.error || 'लॉगिन विफल रहा।' };
+      return { success: false, error: resData.error || 'लॉगिन विफल रहा।', code: resData.code };
     }
 
     if (resData.sessionToken) {

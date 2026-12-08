@@ -14,7 +14,7 @@ import {
   registerUserToBackendApi,
   loginUserToBackendApi
 } from '../utils/storage';
-import { sendOtpApi, verifyOtpApi } from '../utils/authApi';
+import { sendOtpApi, verifyOtpApi, checkAccountExistsApi, SendOtpResponse } from '../utils/authApi';
 import { validateRealEmail } from '../utils/emailValidator';
 import { User } from '../types';
 
@@ -47,14 +47,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   // OTP State
   const [otpStep, setOtpStep] = useState<'phone' | 'verify'>('phone');
   const [otpDigits, setOtpDigits] = useState(['', '', '', '', '', '']);
-  const [isSimulated, setIsSimulated] = useState<boolean>(false);
-  const [wakitBalanceEmpty, setWakitBalanceEmpty] = useState<boolean>(false);
+  const [isSendingOtp, setIsSendingOtp] = useState(false);
   const [countdown, setCountdown] = useState<number>(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [precheck, setPrecheck] = useState<{
+    key: string;
+    registered: boolean;
+    isBlocked: boolean;
+  } | null>(null);
 
   const otpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const sendOtpPromiseRef = useRef<Promise<SendOtpResponse> | null>(null);
 
   // Strict Language Error Localizer
   const localizeErrorMessage = (err: string | null | undefined): string => {
@@ -125,10 +130,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setMode(initialMode);
       setOtpStep('phone');
       setOtpDigits(['', '', '', '', '', '']);
+      setIsSendingOtp(false);
       setError(null);
       setSuccessMsg(null);
-      setWakitBalanceEmpty(false);
+      setPrecheck(null);
       setCountdown(0);
+      sendOtpPromiseRef.current = null;
     }
   }, [isOpen, initialMode]);
 
@@ -145,11 +152,36 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     };
   }, [countdown]);
 
-  if (!isOpen) return null;
-
   const cleanP = phone.replace(/\D/g, '').slice(-10);
 
-  // 1. Send OTP Handler (WhatsApp / SMS)
+  // Silent background precheck when 10 digits entered so duplicate/unregistered errors show in 0ms without flicker
+  useEffect(() => {
+    if (!isOpen || otpStep !== 'phone') return;
+    const trimmedEmail = mode === 'register' ? email.trim().toLowerCase() : '';
+    const hasCheckableEmail = mode === 'register' && trimmedEmail.includes('@') && trimmedEmail.includes('.');
+    if (cleanP.length !== 10 && !hasCheckableEmail) {
+      setPrecheck(null);
+      return;
+    }
+
+    const key = `${mode}:${cleanP}:${trimmedEmail}`;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const result = await checkAccountExistsApi(cleanP, hasCheckableEmail ? trimmedEmail : undefined);
+      if (!cancelled) {
+        setPrecheck({ key, registered: result.registered, isBlocked: result.isBlocked });
+      }
+    }, 120);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isOpen, otpStep, mode, cleanP, email]);
+
+  if (!isOpen) return null;
+
+  // 1. Send OTP Handler (Instant Optimistic Transition + Background Wakit Dispatch)
   const handleSendOtp = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setError(null);
@@ -165,6 +197,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
 
     // In register mode, ensure required fields are valid before sending OTP
+    const trimmedEmail = mode === 'register' ? email.trim().toLowerCase() : '';
     if (mode === 'register') {
       if (!name.trim()) {
         setError(isHi ? 'कृपया अपना पूरा नाम दर्ज करें।' : 'Please enter your full name.');
@@ -180,29 +213,66 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       }
     }
 
-    setIsSubmitting(true);
+    // Instant 0ms block if background precheck already detected duplicate or unregistered account
+    const currentKey = `${mode}:${cleanP}:${trimmedEmail}`;
+    if (precheck && precheck.key === currentKey) {
+      if (precheck.isBlocked) {
+        setError(
+          isHi ? 'सुरक्षा प्रतिबंध: यह खाता व्यवस्थापक द्वारा ब्लॉक है।' : 'Account is blocked by Admin.'
+        );
+        return;
+      }
+      if (mode === 'register' && precheck.registered) {
+        setError(
+          isHi
+            ? 'यह मोबाइल नंबर या ईमेल पहले से पंजीकृत है! कृपया सीधे लॉगिन (Login) करें।'
+            : 'This mobile number or email is already registered! Please log in instead.'
+        );
+        return;
+      }
+      if (mode === 'login' && !precheck.registered) {
+        setError(
+          isHi
+            ? 'यह मोबाइल नंबर रजिस्टर नहीं है! कृपया पहले नया खाता बनाएं।'
+            : 'This mobile number is not registered! Please create an account first.'
+        );
+        return;
+      }
+    }
+
+    // Transition immediately to the 6-digit OTP verification screen while Wakit sends in background
+    setOtpStep('verify');
+    setCountdown(60);
+    setOtpDigits(['', '', '', '', '', '']);
+    setIsSendingOtp(true);
+    setSuccessMsg(
+      isHi
+        ? `आपके WhatsApp (+91 ${cleanP}) पर OTP भेजा जा रहा है...`
+        : `Sending OTP to your WhatsApp (+91 ${cleanP})...`
+    );
+    setTimeout(() => {
+      otpInputRefs.current[0]?.focus();
+    }, 60);
+
+    const dispatchPromise = sendOtpApi(cleanP, mode, lang, mode === 'register' ? email.trim() : undefined);
+    sendOtpPromiseRef.current = dispatchPromise;
+
     try {
-      const res = await sendOtpApi(cleanP, mode, lang, mode === 'register' ? email.trim() : undefined);
-      setIsSubmitting(false);
+      const res = await dispatchPromise;
+      setIsSendingOtp(false);
 
       if (res.success) {
-        setOtpStep('verify');
-        setCountdown(60);
-        setOtpDigits(['', '', '', '', '', '']);
-        setIsSimulated(Boolean(res.isSimulated));
-        setWakitBalanceEmpty(Boolean(res.wakitBalanceEmpty));
-
         const cleanNotice =
           res.message && !res.message.includes('असली') && !res.message.toLowerCase().includes('asli')
             ? res.message
             : isHi
-            ? `आपके WhatsApp नंबर (+91 ${cleanP}) पर ओटीपी भेजा गया है`
+            ? `आपके WhatsApp नंबर (+91 ${cleanP}) पर ओटीपी भेज दिया गया है`
             : `OTP sent to your WhatsApp number (+91 ${cleanP})`;
         setSuccessMsg(cleanNotice);
-        setTimeout(() => {
-          otpInputRefs.current[0]?.focus();
-        }, 150);
       } else {
+        setOtpStep('phone');
+        setCountdown(0);
+        setSuccessMsg(null);
         setError(
           localizeErrorMessage(
             res.error ||
@@ -212,7 +282,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         );
       }
     } catch (err: any) {
-      setIsSubmitting(false);
+      setIsSendingOtp(false);
+      setOtpStep('phone');
+      setCountdown(0);
+      setSuccessMsg(null);
       setError(
         localizeErrorMessage(err.message || (isHi ? 'OTP भेजने में त्रुटि हुई।' : 'Error sending OTP.'))
       );
@@ -270,6 +343,25 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
     setIsSubmitting(true);
     try {
+      // If background OTP dispatch is still finishing, wait for it so verificationToken is ready
+      if (sendOtpPromiseRef.current) {
+        const sendOutcome = await sendOtpPromiseRef.current;
+        if (!sendOutcome.success) {
+          setIsSubmitting(false);
+          setOtpStep('phone');
+          setCountdown(0);
+          setSuccessMsg(null);
+          setError(
+            localizeErrorMessage(
+              sendOutcome.error ||
+                sendOutcome.message ||
+                (isHi ? 'OTP भेजने में विफल रहा।' : 'Failed to send OTP.')
+            )
+          );
+          return;
+        }
+      }
+
       const verifyRes = await verifyOtpApi(cleanP, fullOtp, mode, lang);
       if (!verifyRes.success) {
         setIsSubmitting(false);
@@ -469,6 +561,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   {isHi ? 'रजिस्टर करें →' : 'Register Now →'}
                 </button>
               )}
+              {mode === 'register' && (error.toLowerCase().includes('already register') || error.includes('पहले से पंजीकृत') || error.includes('पहले से')) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('login');
+                    setOtpStep('phone');
+                    setError(null);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg font-bold text-xs shrink-0 transition-colors shadow-sm cursor-pointer whitespace-nowrap border ${
+                    isDark
+                      ? 'bg-blue-600 hover:bg-blue-500 border-blue-600 text-white'
+                      : 'bg-[#AD5228] hover:bg-[#94431E] border-[#8C3F1C] text-[#FAFBF7]'
+                  }`}
+                >
+                  {isHi ? 'लॉगिन करें →' : 'Login Now →'}
+                </button>
+              )}
             </div>
           )}
 
@@ -478,7 +587,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
                 : 'bg-[#E4ECE1] border-[#9EB89A] text-[#1D3928]'
             }`}>
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              {isSendingOtp ? (
+                <RefreshCw className="w-4 h-4 shrink-0 animate-spin" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              )}
               <span>{successMsg}</span>
             </div>
           )}
@@ -545,11 +658,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   </div>
                   <input
                     type="tel"
+                    name="student_mobile"
+                    autoComplete="off"
                     required
                     maxLength={10}
                     value={phone}
                     onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
-                    placeholder="9680820316"
+                    placeholder="9876543210"
                     className={`w-full pl-16 pr-3 py-2.5 rounded-xl border text-xs sm:text-sm tracking-wider font-mono focus:outline-none ${
                       isDark
                         ? 'bg-[#13161D] border-[#2B313F] text-white focus:border-blue-500'

@@ -80,6 +80,32 @@ app.get(['/api/health', '/health'], (_req, res) => {
   return res.json({ success: true, status: 'ok', runtime: process.env.VERCEL ? 'vercel' : 'node' });
 });
 
+// 0.9 Auth: Lightweight Account Availability Check (No PII returned)
+app.post(['/api/auth/check-account', '/auth/check-account'], async (req, res) => {
+  try {
+    const body = sanitizeMongoInput(req.body || {});
+    const cleanDigits = String(body.phone || '').replace(/\D/g, '').slice(-10);
+    const cleanEmail = String(body.email || '').trim().toLowerCase();
+
+    if (cleanDigits.length !== 10 && !cleanEmail) {
+      return res.json({ success: true, registered: false, isBlocked: false });
+    }
+
+    const existing = await findUserByPhoneOrEmail(
+      cleanDigits.length === 10 ? cleanDigits : '',
+      cleanEmail || undefined
+    );
+
+    return res.json({
+      success: true,
+      registered: Boolean(existing),
+      isBlocked: Boolean(existing?.isBlocked)
+    });
+  } catch {
+    return res.json({ success: true, registered: false, isBlocked: false });
+  }
+});
+
 // 1. Auth: Send OTP
 app.post(['/api/auth/send-otp', '/auth/send-otp'], async (req, res) => {
   try {
@@ -116,12 +142,39 @@ app.post(['/api/auth/send-otp', '/auth/send-otp'], async (req, res) => {
       }
     }
 
-    const existing = await findUserByPhoneOrEmail(cleanDigits, email);
-    if (existing && existing.isBlocked) {
-      return res.status(403).json({
-        success: false,
-        error: isHi ? 'सुरक्षा प्रतिबंध: यह खाता व्यवस्थापक द्वारा ब्लॉक है।' : 'Account is blocked by Admin.'
-      });
+    if (mode !== 'admin') {
+      const existing = await findUserByPhoneOrEmail(
+        cleanDigits,
+        mode === 'register' ? cleanEmail || undefined : undefined
+      );
+
+      if (existing && existing.isBlocked) {
+        return res.status(403).json({
+          success: false,
+          code: 'BLOCKED',
+          error: isHi ? 'सुरक्षा प्रतिबंध: यह खाता व्यवस्थापक द्वारा ब्लॉक है।' : 'Account is blocked by Admin.'
+        });
+      }
+
+      if (mode === 'register' && existing) {
+        return res.status(409).json({
+          success: false,
+          code: 'ALREADY_REGISTERED',
+          error: isHi
+            ? 'यह मोबाइल नंबर या ईमेल पहले से पंजीकृत है! कृपया सीधे लॉगिन (Login) करें।'
+            : 'This mobile number or email is already registered! Please log in instead.'
+        });
+      }
+
+      if (mode === 'login' && !existing) {
+        return res.status(404).json({
+          success: false,
+          code: 'NOT_REGISTERED',
+          error: isHi
+            ? 'यह मोबाइल नंबर रजिस्टर नहीं है! कृपया पहले नया खाता बनाएं।'
+            : 'This mobile number is not registered! Please create an account first.'
+        });
+      }
     }
 
     const fullPhone = `+91${cleanDigits}`;
@@ -144,7 +197,8 @@ app.post(['/api/auth/send-otp', '/auth/send-otp'], async (req, res) => {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${wakitKey}`
           },
-          body: JSON.stringify({ to: fullPhone, code_length: 6 })
+          body: JSON.stringify({ to: fullPhone, code_length: 6 }),
+          signal: AbortSignal.timeout(9000)
         });
         const wData: any = await wRes.json().catch(() => null);
         const wakitOtpId = String(wData?.data?.id || wData?.id || '').trim();
@@ -324,24 +378,13 @@ app.post(['/api/auth/login', '/auth/login'], async (req, res) => {
       });
     }
 
-    let user = await findUserByPhoneOrEmail(cleanPhoneDigits, cleanId);
+    const user = await findUserByPhoneOrEmail(cleanPhoneDigits, cleanId);
     if (!user) {
-      if (cleanPhoneDigits.length === 10 && !password) {
-        const autoReg = await registerOrUpdateMongoUser({
-          name: `Student ${cleanPhoneDigits.slice(-4)}`,
-          email: `${cleanPhoneDigits}@cguru.student`,
-          phone: cleanPhoneDigits,
-          course: 'Complete C Programming Masterclass',
-          role: 'student'
-        });
-        if (autoReg.success && autoReg.user) {
-          user = autoReg.user;
-        } else {
-          return res.status(400).json({ success: false, error: 'यह ईमेल / मोबाइल पंजीकृत नहीं है।' });
-        }
-      } else {
-        return res.status(400).json({ success: false, error: 'यह ईमेल / मोबाइल पंजीकृत नहीं है।' });
-      }
+      return res.status(404).json({
+        success: false,
+        code: 'NOT_REGISTERED',
+        error: 'यह मोबाइल नंबर रजिस्टर नहीं है! कृपया पहले नया खाता बनाएं।'
+      });
     }
     if (user.isBlocked) {
       return res.status(403).json({ success: false, error: 'सुरक्षा प्रतिबंध: यह खाता ब्लॉक है।' });
@@ -398,11 +441,16 @@ app.post(['/api/auth/register', '/auth/register'], async (req, res) => {
       email: emailCheck.cleanedEmail || email.trim(),
       phone: cleanPhoneDigits,
       password: (password || '').trim(),
-      course: course || 'Complete C Programming Masterclass'
+      course: course || 'Complete C Programming Masterclass',
+      strictCreateOnly: true
     });
 
     if (!result.success || !result.user) {
-      return res.status(400).json({ success: false, error: result.error || 'रजिस्ट्रेशन विफल रहा।' });
+      return res.status(result.code === 'ALREADY_REGISTERED' ? 409 : 400).json({
+        success: false,
+        code: result.code,
+        error: result.error || 'रजिस्ट्रेशन विफल रहा।'
+      });
     }
 
     const sessionToken = generateSessionToken({

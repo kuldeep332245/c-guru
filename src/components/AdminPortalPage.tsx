@@ -77,9 +77,9 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
   // GitHub 1-Click Upload State (repo name is non-sensitive; PAT is never persisted)
   const [repoInput, setRepoInput] = useState(() => {
     try {
-      return localStorage.getItem('cguru_admin_last_repo') || '';
+      return localStorage.getItem('cguru_admin_last_repo') || 'c-guru';
     } catch {
-      return '';
+      return 'c-guru';
     }
   });
   const [ghTokenInput, setGhTokenInput] = useState('');

@@ -114,8 +114,17 @@ export function maskMongoUri(uri: string): string {
 
 let cachedClient: MongoClient | null = null;
 let cachedDb: Db | null = null;
+let lastPingAt = 0;
 let lastFailedAttemptAt = 0;
 let lastFailedError: string | undefined;
+let inFlightConnectPromise: Promise<{
+  client: MongoClient | null;
+  db: Db | null;
+  isConnected: boolean;
+  provider: 'mongodb' | 'local_fallback';
+  pingMs?: number;
+  error?: string;
+}> | null = null;
 
 export async function connectToDatabase(forceRetry: boolean = false): Promise<{
   client: MongoClient | null;
@@ -137,19 +146,26 @@ export async function connectToDatabase(forceRetry: boolean = false): Promise<{
     };
   }
 
-  if (cachedClient && cachedDb) {
+  if (!forceRetry && cachedClient && cachedDb) {
+    const now = Date.now();
+    if (now - lastPingAt < 60_000) {
+      return { client: cachedClient, db: cachedDb, isConnected: true, provider: 'mongodb' };
+    }
     try {
       const start = Date.now();
       await cachedDb.command({ ping: 1 });
       const pingMs = Date.now() - start;
+      lastPingAt = Date.now();
       return { client: cachedClient, db: cachedDb, isConnected: true, provider: 'mongodb', pingMs };
     } catch {
       cachedClient = null;
       cachedDb = null;
+      lastPingAt = 0;
     }
   }
 
-  if (!forceRetry && lastFailedAttemptAt && Date.now() - lastFailedAttemptAt < 60_000) {
+  const cooldownMs = lastFailedError && lastFailedError.includes('ENOTFOUND') ? 300_000 : 60_000;
+  if (!forceRetry && lastFailedAttemptAt && Date.now() - lastFailedAttemptAt < cooldownMs) {
     return {
       client: null,
       db: null,
@@ -159,35 +175,46 @@ export async function connectToDatabase(forceRetry: boolean = false): Promise<{
     };
   }
 
-  try {
-    const client = new MongoClient(uri, {
-      connectTimeoutMS: 6000,
-      serverSelectionTimeoutMS: 6000,
-      maxPoolSize: 10
-    });
-
-    const start = Date.now();
-    await client.connect();
-    const db = client.db(dbName);
-    await db.command({ ping: 1 });
-    const pingMs = Date.now() - start;
-
-    cachedClient = client;
-    cachedDb = db;
-    lastFailedAttemptAt = 0;
-    lastFailedError = undefined;
-    return { client, db, isConnected: true, provider: 'mongodb', pingMs };
-  } catch (err: any) {
-    lastFailedAttemptAt = Date.now();
-    lastFailedError = err.message;
-    return {
-      client: null,
-      db: null,
-      isConnected: false,
-      provider: 'local_fallback',
-      error: err.message
-    };
+  if (!forceRetry && inFlightConnectPromise) {
+    return inFlightConnectPromise;
   }
+
+  inFlightConnectPromise = (async () => {
+    try {
+      const client = new MongoClient(uri, {
+        connectTimeoutMS: 2500,
+        serverSelectionTimeoutMS: 2500,
+        maxPoolSize: 10
+      });
+
+      const start = Date.now();
+      await client.connect();
+      const db = client.db(dbName);
+      await db.command({ ping: 1 });
+      const pingMs = Date.now() - start;
+
+      cachedClient = client;
+      cachedDb = db;
+      lastPingAt = Date.now();
+      lastFailedAttemptAt = 0;
+      lastFailedError = undefined;
+      return { client, db, isConnected: true, provider: 'mongodb' as const, pingMs };
+    } catch (err: any) {
+      lastFailedAttemptAt = Date.now();
+      lastFailedError = err.message;
+      return {
+        client: null,
+        db: null,
+        isConnected: false,
+        provider: 'local_fallback' as const,
+        error: err.message
+      };
+    } finally {
+      inFlightConnectPromise = null;
+    }
+  })();
+
+  return inFlightConnectPromise;
 }
 
 export async function resetAndReconnect(newUri?: string, newDbName?: string): Promise<{ success: boolean; message: string; pingMs?: number; dbName: string }> {

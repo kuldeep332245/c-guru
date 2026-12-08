@@ -10,6 +10,7 @@ export interface SendOtpResponse {
   expiresIn?: number;
   verificationToken?: string;
   error?: string;
+  code?: string;
 }
 
 export interface VerifyOtpResponse {
@@ -20,6 +21,35 @@ export interface VerifyOtpResponse {
 
 // In-memory verification token store for stateless serverless verification
 const otpVerificationTokens = new Map<string, { token: string; expiresAt: number }>();
+
+export async function checkAccountExistsApi(
+  phone: string,
+  email?: string
+): Promise<{ registered: boolean; isBlocked: boolean }> {
+  const cleanP = phone.replace(/\D/g, '').slice(-10);
+  const cleanEmail = (email || '').trim().toLowerCase();
+  if (cleanP.length !== 10 && !cleanEmail) {
+    return { registered: false, isBlocked: false };
+  }
+  try {
+    const res = await fetch(buildApiUrl('/api/auth/check-account'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        phone: cleanP.length === 10 ? cleanP : '',
+        email: cleanEmail || undefined
+      })
+    });
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.success) {
+      return {
+        registered: Boolean(data.registered),
+        isBlocked: Boolean(data.isBlocked)
+      };
+    }
+  } catch {}
+  return { registered: false, isBlocked: false };
+}
 
 export async function sendOtpApi(
   phone: string,
@@ -79,7 +109,8 @@ export async function sendOtpApi(
     return {
       success: false,
       message: errMsg,
-      error: errMsg
+      error: errMsg,
+      code: data?.code
     };
   } catch (err: any) {
     return {
